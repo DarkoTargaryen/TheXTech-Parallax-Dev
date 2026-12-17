@@ -75,7 +75,11 @@ void PlayerNPCLogic(int A, bool& tempSpring, bool& tempShell, int& MessageNPC, c
                         // Contact attacks during shared star invincibility.
                         // Never destroy coins, items, friendly NPCs, mounts,
                         // platforms, or goal objects through this shortcut.
+                        // Flower shots overlap their owner on spawn. Leave them
+                        // to normal projectile handling, even for teammates.
                         if(g_starmanFrames > 0 && !BattleMode &&
+                           NPC[B].Type != NPCID_PLR_FIREBALL &&
+                           NPC[B].Type != NPCID_PLR_ICEBALL &&
                            !NPC[B].Inert && !NPC[B]->IsABonus &&
                            !NPC[B]->IsACoin && !NPC[B]->WontHurt &&
                            !NPC[B]->CanWalkOn && !NPC[B]->IsAShell &&

@@ -1557,8 +1557,10 @@ void RenderGL::renderMaskedShadow(int x, int y, int w, int h,
         receiverSrcX * receiver.d.w_scale - casterSrcX * caster.d.w_scale * scaleX,
         receiverSrcY * receiver.d.h_scale - casterSrcY * caster.d.h_scale * scaleY}};
 
-    const int16_t depth = m_render_planes.next();
-    auto& list = getOrderedDrawVertexList(context, depth);
+    // All casters share one dedicated plane. Advancing per fragment can
+    // overflow its 32 depth slots and interleave shadows with reflections.
+    const int16_t depth = m_render_planes.m_plane_depth_default[m_render_planes.m_current_plane];
+    auto& list = m_ordered_draw_queue[{depth, context}];
     addVertices(list, draw_loc, draw_src, depth, F_TO_B(tint));
     m_drawQueued = true;
 #else

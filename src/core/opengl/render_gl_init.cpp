@@ -589,6 +589,12 @@ void RenderGL::createFramebuffer(BufferIndex_t buffer)
             XRender::TargetW * scale_factor, XRender::TargetH * scale_factor,
             0, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT, nullptr);
     }
+    else if(buffer == BUFFER_SHADOW)
+    {
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA,
+            XRender::TargetW * scale_factor, XRender::TargetH * scale_factor,
+            0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
     else if(buffer == BUFFER_LIGHTING)
     {
 #ifdef __EMSCRIPTEN__
@@ -774,6 +780,10 @@ bool RenderGL::initFramebuffers()
     for(int i = BUFFER_GAME; i < BUFFER_MAX; i++)
     {
         createFramebuffer((BufferIndex_t)i);
+
+        // The optional shadow target must not gate multipass or lighting.
+        if(i == BUFFER_SHADOW)
+            continue;
 
         // break if we have no render-to-texture at all
         if(i == BUFFER_GAME && !m_buffer_fb[i])

@@ -448,6 +448,40 @@ void RenderGL::flushUnorderedDrawQueue()
 
 void RenderGL::executeOrderedDrawQueue(bool clear)
 {
+#ifdef RENDERGL_HAS_SHADERS
+    bool drawing_shadows = false;
+    GLshort shadow_depth = 0;
+    const bool use_max = m_gl_profile != SDL_GL_CONTEXT_PROFILE_ES || m_gl_majver >= 3;
+
+    auto compositeShadows = [&]()
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, m_buffer_fb[m_cur_pass_target]);
+        if(use_max)
+            glBlendEquation(GL_FUNC_ADD);
+        else
+            glEnable(GL_BLEND);
+
+        // Sample exactly the viewport we just rendered, undoing the camera
+        // offset on the destination quad so a screen shake isn't applied twice.
+        RectSizeI viewport = m_viewport;
+        s_normalize_coords(viewport);
+        RectI dest(viewport);
+        RectF source(dest);
+        source /= PointF(XRender::TargetW, XRender::TargetH);
+        dest -= m_viewport.xy;
+        if(!m_viewport_offset_ignore)
+            dest += m_viewport_offset;
+
+        auto quad = genTriangleStrip(dest, source, shadow_depth, {255, 255, 255, 255});
+        m_standard_program.use_program();
+        m_standard_program.update_transform(m_transform_tick, m_transform_matrix.data(), m_shader_read_viewport.data(), m_shader_clock);
+        glBindTexture(GL_TEXTURE_2D, m_buffer_texture[BUFFER_SHADOW]);
+        fillVertexBuffer(quad.data(), 4);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        drawing_shadows = false;
+    };
+#endif
+
     for(auto& i : m_ordered_draw_queue)
     {
         // (0) extract draw call info
@@ -472,6 +506,28 @@ void RenderGL::executeOrderedDrawQueue(bool clear)
         }
 
         GLProgramObject* program = context.program;
+
+#ifdef RENDERGL_HAS_SHADERS
+        const bool shadow = program == &m_masked_shadow_program && m_buffer_fb[BUFFER_SHADOW] && !m_recentTargetScreen;
+        if(drawing_shadows && !shadow)
+            compositeShadows();
+        if(shadow && !drawing_shadows)
+        {
+            drawing_shadows = true;
+            shadow_depth = i.first.first;
+            glBindFramebuffer(GL_FRAMEBUFFER, m_buffer_fb[BUFFER_SHADOW]);
+            glClearColor(0.f, 0.f, 0.f, 0.f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            glClearColor(0.f, 0.f, 0.f, 1.f);
+
+            // All shadows have the same tint. Keep the strongest masked
+            // alpha per pixel, then blend it once at the shadow plane depth.
+            if(use_max)
+                glBlendEquation(0x8008); // GL_MAX (absent from GLES2 headers)
+            else
+                glDisable(GL_BLEND); // GLES2: overwrite instead of stacking
+        }
+#endif
 
         // context.texture is nullable
         StdPicture* texture = context.texture;
@@ -605,6 +661,10 @@ void RenderGL::executeOrderedDrawQueue(bool clear)
         if(clear)
             vertex_attribs.clear();
     }
+#ifdef RENDERGL_HAS_SHADERS
+    if(drawing_shadows)
+        compositeShadows();
+#endif
 }
 
 void RenderGL::calculateDistanceField()

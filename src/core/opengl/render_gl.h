@@ -58,6 +58,7 @@ enum BufferIndex_t
 {
     BUFFER_GAME = 0,   /**< main texture for the game */
     BUFFER_FB_READ,    /**< auxiliary texture used for reading from main buffer in shader */
+    BUFFER_SHADOW,     /**< combined RGBA shadows before blending onto the scene */
     BUFFER_INT_PASS_1, /**< auxiliary target used to render an intermediate pass during multipass rendering */
     BUFFER_INT_PASS_2, /**< auxiliary target used to render an intermediate pass during multipass rendering */
     BUFFER_DEPTH_READ, /**< auxiliary texture used to copy the depth from the initial render pass */
