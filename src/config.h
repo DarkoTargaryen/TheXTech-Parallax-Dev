@@ -472,6 +472,18 @@ public:
         "sfx-spatial-audio", "Spatial audio", "Reduce volume of offscreen sounds"};
 
 
+#if defined(_WIN32) && !defined(CUSTOM_AUDIO) && !defined(THEXTECH_NO_SDL_BUILD)
+    opt_enum<int> speaker_mode{this,
+        {
+            {0, "classic", "Classic", "Use existing Channels and Spatial audio settings"},
+            {2, "stereo", "Enhanced stereo", "Pan positional effects across the front pair"},
+            {6, "surround", "5.1 surround", "Front stage with offscreen sounds in the surrounds"},
+        },
+        defaults(0), {}, Scope::Config,
+        "speaker-mode", "Speaker mode", "Enhanced modes override Channels and Spatial audio",
+        config_audio_set};
+#endif
+
     /* ---- Controls ----*/
     section controls{this, Scope::Config, "controls", "Controls"};
 

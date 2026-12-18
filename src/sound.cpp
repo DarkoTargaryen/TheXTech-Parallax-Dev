@@ -303,6 +303,12 @@ int CustomWorldMusicId()
     return g_customWldMusicId;
 }
 
+#if defined(_WIN32) && !defined(CUSTOM_AUDIO) && !defined(THEXTECH_NO_SDL_BUILD)
+#define THEXTECH_SPEAKER_MIX
+static int getFallbackSfx(int A);
+#include "sound/speaker_mix.inc"
+#endif
+
 void InitMixerX()
 {
 #ifndef THEXTECH_NO_SDL_BUILD
@@ -331,10 +337,16 @@ void InitMixerX()
     }
 #endif
 
+    int requestedChannels = g_config.audio_channels;
+#ifdef THEXTECH_SPEAKER_MIX
+    const int speakerMode = g_config.speaker_mode;
+    if(speakerMode)
+        requestedChannels = speakerMode;
+#endif
     pLogDebug("Opening sound (wanted: rate=%d hz, format=%s, channels=%d, buffer=%d frames)...",
               (int)g_config.audio_sample_rate,
               audio_format_to_string((int)g_config.audio_format),
-              (int)g_config.audio_channels,
+              requestedChannels,
               (int)g_config.audio_buffer_size);
 
     ret = Mix_Init(initFlags);
@@ -356,10 +368,27 @@ void InitMixerX()
             pLogWarning("MixerX: Failed to initialize MP3 module");
     }
 
-    ret = Mix_OpenAudio(g_config.audio_sample_rate,
-                        g_config.audio_format,
-                        g_config.audio_channels,
-                        g_config.audio_buffer_size);
+#ifdef THEXTECH_SPEAKER_MIX
+    if(speakerMode)
+    {
+        // Request a fixed channel layout. Let SDL convert the rate, but
+        // never interpret a negotiated 7.1 buffer as six-channel frames.
+        ret = Mix_OpenAudioDevice(g_config.audio_sample_rate, g_config.audio_format,
+                                  requestedChannels, g_config.audio_buffer_size,
+                                  nullptr, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+        if(ret < 0 && requestedChannels == 6)
+        {
+            pLogWarning("5.1 unavailable, trying enhanced stereo: %s", Mix_GetError());
+            requestedChannels = 2;
+            ret = Mix_OpenAudioDevice(g_config.audio_sample_rate, g_config.audio_format,
+                                      2, g_config.audio_buffer_size, nullptr,
+                                      SDL_AUDIO_ALLOW_FREQUENCY_CHANGE);
+        }
+    }
+    else
+#endif
+        ret = Mix_OpenAudio(g_config.audio_sample_rate, g_config.audio_format,
+                            requestedChannels, g_config.audio_buffer_size);
 
     if(ret < 0)
     {
@@ -377,7 +406,7 @@ void InitMixerX()
             pLogCritical("Failed to call the Mix_QuerySpec!");
             g_config.audio_sample_rate.obtained = g_config.audio_sample_rate;
             g_config.audio_format.obtained = g_config.audio_format;
-            g_config.audio_channels.obtained = g_config.audio_channels;
+            g_config.audio_channels.obtained = requestedChannels;
             g_config.audio_buffer_size.obtained = g_config.audio_buffer_size;
         }
         else
@@ -415,13 +444,22 @@ void InitMixerX()
         Mix_ADLMIDI_setChipsCount(2);
 #endif
 
+#ifdef THEXTECH_SPEAKER_MIX
+        SpeakerMix::configure(speakerMode ? g_config.audio_channels.obtained : 0,
+                              g_config.audio_format.obtained, g_config.audio_sample_rate.obtained);
+#endif
         Mix_VolumeMusic(MIX_MAX_VOLUME);
         Mix_AllocateChannels(maxSfxChannels);
 
         // Set channel finished callback to handle finished custom SFX
         Mix_ChannelFinished(&extSfxStopCallback);
 
-        StartSfxThread();
+        // Enhanced playback selects a free channel and attaches its effect
+        // before starting playback. Keep all SFX submissions on one thread.
+#ifdef THEXTECH_SPEAKER_MIX
+        if(!SpeakerMix::channels)
+#endif
+            StartSfxThread();
 
         g_mixerLoaded = true;
     }
@@ -477,6 +515,9 @@ void QuitMixerX()
     music.clear();
 
     Mix_CloseAudio();
+#ifdef THEXTECH_SPEAKER_MIX
+    SpeakerMix::configure(0, 0, 0);
+#endif
     Mix_Quit();
 
     g_mixerLoaded = false;
@@ -1591,13 +1632,21 @@ void PlaySound(int A, int loops, int volume)
     if(SoundPause[A] == 0) // if the sound wasn't just played
     {
         int alias = A;
-        PlaySfx(alias, loops, volume);
+#ifdef THEXTECH_SPEAKER_MIX
+        if(SpeakerMix::channels == 6)
+            SpeakerMix::play(alias, loops, volume);
+        else
+#endif
+            PlaySfx(alias, loops, volume);
         s_resetSoundDelay(A);
     }
 }
 
-void PlaySoundSpatial(int A, int l, int t, int r, int b, int loops, int volume)
+void PlaySoundSpatial(int A, int l, int t, int r, int b, int loops, int volume, const Location_t* source)
 {
+#ifndef THEXTECH_SPEAKER_MIX
+    (void)source;
+#endif
     if(!g_mixerLoaded)
         return;
 
@@ -1615,6 +1664,21 @@ void PlaySoundSpatial(int A, int l, int t, int r, int b, int loops, int volume)
 
     if(g_ClonedPlayerMode)
         SoundPause[SFX_Skid] = 1;
+
+#ifdef THEXTECH_SPEAKER_MIX
+    if(SpeakerMix::channels)
+    {
+        const int player = SpeakerMix::playerAt(source);
+        if(SoundPause[A] == 0 || SpeakerMix::anotherPlayer(A, player))
+        {
+            SpeakerMix::remember(A, player);
+            SpeakerMix::play(A, loops, volume, true, (double(l) + r) / 2,
+                             (double(t) + b) / 2, source, player);
+            s_resetSoundDelay(A);
+        }
+        return;
+    }
+#endif
 
     if(SoundPause[A] == 0) // if the sound wasn't just played
     {
@@ -1646,7 +1710,12 @@ void PlaySoundMenu(int A, int loops)
     }
 
     int alias = A;
-    PlaySfx(alias, loops);
+#ifdef THEXTECH_SPEAKER_MIX
+    if(SpeakerMix::channels == 6)
+        SpeakerMix::play(alias, loops, 128);
+    else
+#endif
+        PlaySfx(alias, loops);
     s_resetSoundDelay(A);
 }
 
@@ -1670,6 +1739,11 @@ void UpdateSound()
 {
     if(!g_mixerLoaded)
         return;
+
+#ifdef THEXTECH_SPEAKER_MIX
+    if(SpeakerMix::channels)
+        SpeakerMix::update();
+#endif
 
     For(A, 1, numSounds)
     {

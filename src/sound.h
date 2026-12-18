@@ -214,12 +214,12 @@ void UnloadSound();
 void PlaySound(int A, int loops = 0, int volume = 128);
 
 // NEW: play a sound with spatial awareness
-void PlaySoundSpatial(int A, int l, int t, int r, int b, int loops = 0, int volume = 128);
+void PlaySoundSpatial(int A, int l, int t, int r, int b, int loops = 0, int volume = 128, const Location_t* source = nullptr);
 
 // public signatures for spatial sound feature
 inline void PlaySoundSpatial(int A, const Location_t& loc, int loops = 0, int volume = 128)
 {
-    PlaySoundSpatial(A, loc.X, loc.Y, loc.X + loc.Width, loc.Y + loc.Height, loops, volume);
+    PlaySoundSpatial(A, loc.X, loc.Y, loc.X + loc.Width, loc.Y + loc.Height, loops, volume, &loc);
 }
 
 inline void PlaySoundSpatial(int A, const SpeedlessLocation_t& loc, int loops = 0, int volume = 128)
