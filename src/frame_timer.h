@@ -127,6 +127,10 @@ struct PerformanceStats_t
 extern MicroStats g_microStats;
 extern PerformanceStats_t g_stats;
 
+#ifdef _WIN32
+#include "render_clock.h"
+extern LevelClock g_levelClock;
+#endif
 void resetFrameTimer();
 void resetTimeBuffer();
 bool frameSkipNeeded();

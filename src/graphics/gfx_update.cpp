@@ -49,6 +49,9 @@
 #include "main/level_medals.h"
 #include "../core/render.h"
 #include "../script/luna/luna.h"
+#if defined(_WIN32) && defined(THEXTECH_ENABLE_LUNA_AUTOCODE)
+#include "../script/luna/lunaspriteman.h"
+#endif
 
 #include "npc/npc_activation.h"
 #include "npc/npc_queues.h"
@@ -1390,6 +1393,22 @@ void UpdateGraphicsScreen(Screen_t& screen);
 //! extra non-gameplay related draws (menus and information display)
 void UpdateGraphicsMeta();
 
+#ifdef _WIN32
+#include "gfx_interpolate.inc"
+
+// Parallax layers must scale the unrounded camera before rounding their origin.
+double levelRenderCameraX(int view)
+{
+    return LevelMotion::pixelAligned ? LevelMotion::drawViews[view].x : vScreen[view].X;
+}
+double levelRenderCameraY(int view)
+{
+    return LevelMotion::pixelAligned ? LevelMotion::drawViews[view].y : vScreen[view].Y;
+}
+#else
+namespace LevelMotion { constexpr bool extra = false; }
+#endif
+
 void GraphicsClearScreen()
 {
     if(!GameIsActive)
@@ -1421,6 +1440,20 @@ void UpdateGraphics(bool skipRepaint)
     // frame skip code
     cycleNextInc();
 
+#ifdef _WIN32
+    // Legacy scripted sprites run gameplay logic during drawing. Preserve
+    // their original cadence and authoritative positions when they are used.
+    bool legacySprites = false;
+#ifdef THEXTECH_ENABLE_LUNA_AUTOCODE
+    legacySprites = g_config.luna_enable_engine && gSpriteMan.CountSprites() != 0;
+#endif
+    const bool levelView = !legacySprites && !skipRepaint && !GameMenu && !GameOutro && !LevelEditor &&
+                           !MagicHand && !LevelSelect && GamePaused == PauseCode::None && !TakeScreen;
+    const bool smooth = levelView && g_levelClock.active && g_config.render_120;
+    if(!smooth)
+        LevelMotion::ready = false;
+    if(!smooth)
+#endif
     if(g_config.enable_frameskip && !TakeScreen && frameSkipNeeded())
         Do_FrameSkip = true;
 
@@ -1439,10 +1472,22 @@ void UpdateGraphics(bool skipRepaint)
 
     // we've now done all the logic that UpdateGraphics can do.
     if(Do_FrameSkip)
+    {
+#ifdef _WIN32
+        LevelMotion::ready = false;
+#endif
         return;
+    }
 
     g_microStats.start_task(MicroStats::Graphics);
 
+#ifdef _WIN32
+    if(smooth || (levelView && g_config.pixel_camera))
+    {
+        LevelMotion::present(smooth);
+        return;
+    }
+#endif
     UpdateGraphicsDraw(skipRepaint);
 }
 
@@ -1917,7 +1962,8 @@ void UpdateGraphicsScreen(Screen_t& screen)
 #endif
 
         // update the vectors of all the onscreen blocks and backgrounds for use at multiple places
-        s_UpdateDrawItems(screen, vscreen_i);
+        if(!LevelMotion::extra)
+            s_UpdateDrawItems(screen, vscreen_i);
         const std::vector<BlockRef_t>& screenMainBlocks = s_drawMainBlocks[vscreen_i];
         const std::vector<BlockRef_t>& screenLavaBlocks = s_drawLavaBlocks[vscreen_i];
         const std::vector<BlockRef_t>& screenSBlocks = s_drawSBlocks[vscreen_i];
@@ -2490,12 +2536,12 @@ void UpdateGraphicsScreen(Screen_t& screen)
 
                 if(NPC[A].Special == 0)
                 {
-                    if(!FreezeNPCs)
+                    if(!FreezeNPCs && !LevelMotion::extra)
                         NPC[A].FrameCount += 1;
 
                     if(NPC[A].FrameCount >= 70)
                     {
-                        if(!FreezeNPCs)
+                        if(!FreezeNPCs && !LevelMotion::extra)
                             NPC[A].FrameCount = 0;
                     }
                     else if(NPC[A].FrameCount >= 50)
@@ -2503,13 +2549,14 @@ void UpdateGraphicsScreen(Screen_t& screen)
                 }
                 else
                 {
-                    if(!FreezeNPCs)
+                    if(!FreezeNPCs && !LevelMotion::extra)
                         NPC[A].FrameCount += 1;
 
                     if(NPC[A].FrameCount > 8)
                     {
                         YoshiBFrame = 0;
-                        NPC[A].FrameCount = 0;
+                        if(!LevelMotion::extra)
+                            NPC[A].FrameCount = 0;
                     }
                     else if(NPC[A].FrameCount > 6)
                     {
@@ -2535,13 +2582,13 @@ void UpdateGraphicsScreen(Screen_t& screen)
                     else
                         YoshiBFrame = 0;
 
-                    if(!FreezeNPCs)
+                    if(!FreezeNPCs && !LevelMotion::extra)
                         NPC[A].Special2 += 1;
 
                     if(NPC[A].Special2 > 30)
                     {
                         YoshiTFrame = 0;
-                        if(!FreezeNPCs)
+                        if(!FreezeNPCs && !LevelMotion::extra)
                             NPC[A].Special2 = 0;
                     }
                     else if(NPC[A].Special2 > 10)

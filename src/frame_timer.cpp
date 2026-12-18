@@ -431,8 +431,25 @@ static double s_gameTime = 0.0;
 static double s_currentTicks = 0.0;
 
 
+#ifdef _WIN32
+LevelClock g_levelClock;
+extern void GameLoop();
+#endif
+
+static bool uncappedSimulation()
+{
+#ifdef _WIN32
+    if(g_config.render_120)
+        return false;
+#endif
+    return g_config.unlimited_framerate;
+}
+
 void resetFrameTimer()
 {
+#ifdef _WIN32
+    g_levelClock = LevelClock{};
+#endif
     s_overTime = 0;
     s_fpsCount = 0;
     s_fpsTime = 0;
@@ -482,7 +499,7 @@ extern void CheckActive(); // game_main.cpp
 
 static inline bool canProcessFrameCond()
 {
-    bool ret = s_currentTicks >= s_gameTime + c_frameRate || s_currentTicks < s_gameTime || g_config.unlimited_framerate;
+    bool ret = s_currentTicks >= s_gameTime + c_frameRate || s_currentTicks < s_gameTime || uncappedSimulation();
 #ifdef USE_NEW_FRAMESKIP
     if(ret && s_doUpdate <= 0)
         s_startProcessing = getNanoTime();
@@ -553,7 +570,7 @@ static inline void computeFrameTime1Real_2()
         s_cycleCount = 0; // Fixes Overflow bug
 }
 
-static inline void computeFrameTime2Real_2()
+static inline void computeFrameTime2Real_2(bool alreadyPaced = false)
 {
 #ifdef USE_NEW_FRAMESKIP
     if(s_doUpdate > 0)
@@ -581,7 +598,7 @@ static inline void computeFrameTime2Real_2()
         s_fpsCount = 0;
     }
 
-    if(!g_config.unlimited_framerate)
+    if(!alreadyPaced && !uncappedSimulation())
     {
         nanotime_t start = getNanoTime();
         nanotime_t sleepTime = getSleepTime(s_oldTime, c_frameRateNano);
@@ -630,6 +647,9 @@ void runFrameLoop(LoopCall_t doLoopCallbackPre,
                   std::function<void ()> preTimerExtraPre,
                   std::function<void ()> preTimerExtraPost)
 {
+#ifdef _WIN32
+    g_levelClock = LevelClock{};
+#endif
     do
     {
         if(preTimerExtraPre)
@@ -641,7 +661,16 @@ void runFrameLoop(LoopCall_t doLoopCallbackPre,
         if(preTimerExtraPost)
             preTimerExtraPost();
 
+#ifdef _WIN32
+        const bool paced = doLoopCallbackPost == &GameLoop && g_config.render_120;
+        if(paced)
+            g_levelClock.begin(LevelClock::now());
+        else
+            g_levelClock = LevelClock{};
+        if(paced || canProcessFrameCond())
+#else
         if(canProcessFrameCond())
+#endif
         {
             CheckActive();
             if(doLoopCallbackPre)
@@ -653,14 +682,28 @@ void runFrameLoop(LoopCall_t doLoopCallbackPre,
                 doLoopCallbackPost(); // Run the loop callback
             XEvents::doEvents();
 
-            COMPUTE_FRAME_TIME_2_REAL();
+#ifdef _WIN32
+            if(paced && g_levelClock.active)
+            {
+                g_levelClock.finish();
+                s_oldTime = getNanoTime();
+                s_doUpdate = 0;
+                // Keep the existing FPS counters without the legacy delay.
+                computeFrameTime2Real_2(true);
+            }
+            else
+#endif
+                COMPUTE_FRAME_TIME_2_REAL();
 
             if(subCondition && subCondition())
                 break;
         }
 
-        if(!g_config.unlimited_framerate)
-            PGE_Delay(1);
+#ifdef _WIN32
+        if(!paced)
+#endif
+            if(!uncappedSimulation())
+                PGE_Delay(1);
 
         if(!GameIsActive)
             break;// Break on quit

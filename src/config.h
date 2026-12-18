@@ -166,6 +166,14 @@ public:
     opt<bool> enable_frameskip{this, defaults(enable_frameskip_default), {}, Scope::Config,
         "frame-skip", "Frameskip", nullptr};
 
+#ifdef _WIN32
+    opt<bool> render_120{this, defaults(false), {}, Scope::Config,
+        "render-120", "120 Hz rendering", "Interpolate level motion at normal game speed. Overrides Unlimited."};
+
+    opt<bool> pixel_camera{this, defaults(false), {}, Scope::Config,
+        "pixel-camera", "Pixel-perfect camera", "Align scrolling and parallax to whole game pixels"};
+#endif
+
     opt<bool> unlimited_framerate{this, defaults(false), {}, Scope::Config,
         "unlimited-framerate", "Unlimited framerate", nullptr};
 

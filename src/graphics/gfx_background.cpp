@@ -23,6 +23,7 @@
 #include "../collision.h"
 #include "../core/render.h"
 #include "config.h"
+#include "frame_timer.h"
 #include <IniProcessor/ini_processing.h>
 #include <Utils/files_ini.h>
 #include <cmath>
@@ -34,6 +35,10 @@
 
 // Experimental layered background renderer. This is a limited INI subset,
 // NOT a complete implementation of the Moondust background2 specification.
+#ifdef _WIN32
+double levelRenderCameraX(int view);
+double levelRenderCameraY(int view);
+#endif
 namespace
 {
 struct ParallaxLayer
@@ -122,8 +127,18 @@ void s_renderParallax(int section, int view, bool foreground)
     if(!s_hasParallax)
         return;
 
-    const double cameraX = -vScreen[view].CameraAddX();
-    const double cameraY = -vScreen[view].CameraAddY();
+    double cameraX = -vScreen[view].CameraAddX();
+    double cameraY = -vScreen[view].CameraAddY();
+    double animationTime = CommonFrame;
+#ifdef _WIN32
+    if(g_config.pixel_camera || g_levelClock.presenting)
+    {
+        cameraX = -levelRenderCameraX(view);
+        cameraY = -levelRenderCameraY(view);
+    }
+    if(g_levelClock.presenting && CommonFrame > 0)
+        animationTime += g_levelClock.alpha - 1.0;
+#endif
     const double width = vScreen[view].Width;
     const double height = vScreen[view].Height;
 
@@ -146,11 +161,19 @@ void s_renderParallax(int section, int view, bool foreground)
         // Camera-relative position: a factor of 0 stays fixed to screen,
         // a factor of 1 scrolls at normal world-space speed.
         double x = layer.offsetX - cameraX * layer.speedX
-                   + static_cast<double>(CommonFrame) * layer.autoSpeedX;
+                   + animationTime * layer.autoSpeedX;
         // offset-y=0 aligns the bottom edge of the current frame with the
         // viewport bottom. Skies may opt into top alignment with anchor-y=top.
         double y = (layer.anchorTop ? 0.0 : height - tileH)
                    + layer.offsetY - cameraY * layer.speedY;
+#ifdef _WIN32
+        // Snap the shared origin before wrapping, not each repeated tile.
+        if(g_config.pixel_camera)
+        {
+            x = std::floor(x + 0.5);
+            y = std::floor(y + 0.5);
+        }
+#endif
         if(layer.repeatX)
             x -= std::floor(x / tileW) * tileW;
         if(layer.repeatY)
