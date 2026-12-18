@@ -846,145 +846,6 @@ namespace VisualFXExperiment
     }
 
 
-    // Mirror visible sizable-block tiles using the same 3x3 graphics layout as
-    // the normal renderer. Added after the shadow pass so these extra sprites
-    // cannot affect shadows, collision, or other gameplay.
-    static void appendResizableReflectionSprites(
-        const std::vector<BlockRef_t>& sizable,
-        int camX, int camY, int screenWidth, int screenHeight,
-        std::vector<Sprite>& sprites)
-    {
-        for(Block_t& block : sizable)
-        {
-            if(block.Hidden || block.Invis || block.Type <= 0)
-                continue;
-
-            const int x = camX + s_round2int(block.Location.X);
-            const int y = camY + s_round2int(block.Location.Y);
-            const int w = s_round2int(block.Location.Width);
-            const int h = s_round2int(block.Location.Height);
-            if(w <= 0 || h <= 0 || x >= screenWidth || x + w <= 0)
-                continue;
-
-            // Reflected content originates above the surface, so skip blocks
-            // that cannot intersect the visible waterline or reflection region.
-            bool nearWater = false;
-            for(int id : treeWaterQuery(-camX, -camY,
-                                        -camX + screenWidth, -camY + screenHeight,
-                                        SORTMODE_ID))
-            {
-                const Water_t& water = Water[id];
-                if(water.Hidden || water.Quicksand)
-                    continue;
-                const int wx = camX + s_round2int(water.Location.X);
-                const int wy = camY + s_round2int(water.Location.Y);
-                const int ww = s_round2int(water.Location.Width);
-                if(x < wx + ww && x + w > wx && y < wy && y + h >= wy - 192)
-                {
-                    nearWater = true;
-                    break;
-                }
-            }
-            if(!nearWater)
-                continue;
-
-            StdPicture& texture = GFXBlockBMP[block.Type];
-            for(int tileY = 0; tileY < h; tileY += 32)
-            {
-                const int tileH = std::min(32, h - tileY);
-                const int srcY = tileY == 0 ? 0 : (tileY + 32 >= h ? 64 : 32);
-                for(int tileX = 0; tileX < w; tileX += 32)
-                {
-                    const int tileW = std::min(32, w - tileX);
-                    const int srcX = tileX == 0 ? 0 : (tileX + 32 >= w ? 64 : 32);
-                    addSprite(sprites, texture, x + tileX, y + tileY,
-                              tileW, tileH, srcX, srcY,
-                              screenWidth, screenHeight,
-                              nullptr, 0.0, 0, false, false, false);
-                }
-            }
-        }
-    }
-
-    // Reflection-only BGO sprites. The visual source frame is the same one
-    // used by the ordinary BGO renderer, including animated BGO frames.
-    static void appendBGOReflectionSprites(
-        const std::vector<BaseRef_t>& bgos,
-        int camX, int camY, int screenWidth, int screenHeight,
-        std::vector<Sprite>& sprites)
-    {
-        for(BaseRef_t ref : bgos)
-        {
-            const int id = static_cast<int>(ref);
-            if(id <= 0 || id > numBackground)
-                continue;
-            const Background_t& bgo = Background[id];
-            if(bgo.Hidden || bgo.Type <= 0)
-                continue;
-            const int x = camX + s_round2int(bgo.Location.X);
-            const int y = camY + s_round2int(bgo.Location.Y);
-            const int w = BackgroundWidth[bgo.Type];
-            const int h = BackgroundHeight[bgo.Type];
-            if(w <= 0 || h <= 0 || x >= screenWidth || x + w <= 0)
-                continue;
-
-            // Avoid collecting background decoration that cannot appear
-            // in any water reflection.
-            bool nearWater = false;
-            for(int id : treeWaterQuery(-camX, -camY,
-                                        -camX + screenWidth, -camY + screenHeight,
-                                        SORTMODE_ID))
-            {
-                const Water_t& water = Water[id];
-                if(water.Hidden || water.Quicksand)
-                    continue;
-                const int wx = camX + s_round2int(water.Location.X);
-                const int wy = camY + s_round2int(water.Location.Y);
-                const int ww = s_round2int(water.Location.Width);
-                if(x < wx + ww && x + w > wx && y < wy && y + h >= wy - 192)
-                {
-                    nearWater = true;
-                    break;
-                }
-            }
-            if(!nearWater)
-                continue;
-
-            // The thin BGO row placed immediately above water areas is the
-            // water's *surface*. Reflecting it creates a second upside-down
-            // surface strip. Exclude surface strips while preserving other BGOs.
-            bool waterSurfaceStrip = false;
-            if(h <= 48)
-            {
-                for(int waterId : treeWaterQuery(-camX, -camY,
-                                                -camX + screenWidth, -camY + screenHeight,
-                                                SORTMODE_ID))
-                {
-                    const Water_t& water = Water[waterId];
-                    if(water.Hidden || water.Quicksand)
-                        continue;
-                    const int surfaceX = camX + s_round2int(water.Location.X);
-                    const int surfaceY = camY + s_round2int(water.Location.Y);
-                    const int surfaceW = s_round2int(water.Location.Width);
-                    if(x < surfaceX + surfaceW && x + w > surfaceX &&
-                       y < surfaceY && y + h >= surfaceY - 6 &&
-                       y + h <= surfaceY + 12)
-                    {
-                        waterSurfaceStrip = true;
-                        break;
-                    }
-                }
-            }
-            if(waterSurfaceStrip)
-                continue;
-
-            addSprite(sprites, GFXBackgroundBMP[bgo.Type],
-                      x, y, w, h, 0, h * BackgroundFrame[bgo.Type],
-                      screenWidth, screenHeight,
-                      nullptr, 0.0, 0, false, false, false);
-        }
-    }
-
     struct ReflectionWaterRect
     {
         int left, top, right, bottom;
@@ -1046,16 +907,10 @@ namespace VisualFXExperiment
                         const int overlapY =
                             std::min(candidate.bottom, current.bottom) -
                             std::max(candidate.top, current.top);
-                        const bool touchX =
-                            candidate.left <= current.right + 1 &&
-                            candidate.right + 1 >= current.left;
-                        const bool touchY =
-                            candidate.top <= current.bottom + 1 &&
-                            candidate.bottom + 1 >= current.top;
-                        // Shared edge or genuine overlap; diagonal corner
-                        // contact alone does not connect two swimming pools.
-                        if((overlapX > 0 && touchY) ||
-                           (overlapY > 0 && touchX))
+                        // A shared edge connects pools. A gap or a single
+                        // corner in common leaves them separate.
+                        if((overlapX > 0 && overlapY >= 0) ||
+                           (overlapY > 0 && overlapX >= 0))
                         {
                             adjacent = true;
                             break;
@@ -1077,17 +932,102 @@ namespace VisualFXExperiment
         return groups;
     }
 
-    static void drawReflections(const std::vector<Sprite>& sprites,
-                                int camX, int camY, int screenWidth, int screenHeight)
+    static bool nearReflectionSurface(const std::vector<ReflectionWaterGroup>& groups,
+                                      int x, int y, int w, int h, bool decoration)
     {
-        // This is a purely visual option. When disabled, no custom reflection
-        // or ripple draw calls run and TheXTech's ordinary water stays intact.
-        if(!g_config.water_reflections)
-            return;
+        for(const auto& group : groups)
+        {
+            const int surface = group.surface_y;
+            if(y >= surface || y + h < surface - 192)
+                continue;
+            // Skip the decorative surface row to avoid mirroring it.
+            if(decoration && h <= 48 && y + h >= surface - 6 && y + h <= surface + 12)
+                continue;
+            for(const auto& rect : group.rects)
+                if(x < rect.right && x + w > rect.left)
+                    return true;
+        }
+        return false;
+    }
 
-        const std::vector<ReflectionWaterGroup> groups =
-            collectReflectionWaterGroups(camX, camY, screenWidth, screenHeight);
+    // Mirror visible sizable-block tiles using the same 3x3 graphics layout as
+    // the normal renderer. Added after the shadow pass so these extra sprites
+    // cannot affect shadows, collision, or other gameplay.
+    static void appendResizableReflectionSprites(
+        const std::vector<BlockRef_t>& sizable,
+        const std::vector<ReflectionWaterGroup>& groups,
+        int camX, int camY, int screenWidth, int screenHeight,
+        std::vector<Sprite>& sprites)
+    {
+        for(Block_t& block : sizable)
+        {
+            if(block.Hidden || block.Invis || block.Type <= 0)
+                continue;
 
+            const int x = camX + s_round2int(block.Location.X);
+            const int y = camY + s_round2int(block.Location.Y);
+            const int w = s_round2int(block.Location.Width);
+            const int h = s_round2int(block.Location.Height);
+            if(w <= 0 || h <= 0 || x >= screenWidth || x + w <= 0)
+                continue;
+
+            if(!nearReflectionSurface(groups, x, y, w, h, false))
+                continue;
+
+            StdPicture& texture = GFXBlockBMP[block.Type];
+            for(int tileY = 0; tileY < h; tileY += 32)
+            {
+                const int tileH = std::min(32, h - tileY);
+                const int srcY = tileY == 0 ? 0 : (tileY + 32 >= h ? 64 : 32);
+                for(int tileX = 0; tileX < w; tileX += 32)
+                {
+                    const int tileW = std::min(32, w - tileX);
+                    const int srcX = tileX == 0 ? 0 : (tileX + 32 >= w ? 64 : 32);
+                    addSprite(sprites, texture, x + tileX, y + tileY,
+                              tileW, tileH, srcX, srcY,
+                              screenWidth, screenHeight,
+                              nullptr, 0.0, 0, false, false, false);
+                }
+            }
+        }
+    }
+
+    // Reflection-only BGO sprites. The visual source frame is the same one
+    // used by the ordinary BGO renderer, including animated BGO frames.
+    static void appendBGOReflectionSprites(
+        const std::vector<BaseRef_t>& bgos,
+        const std::vector<ReflectionWaterGroup>& groups,
+        int camX, int camY, int screenWidth, int screenHeight,
+        std::vector<Sprite>& sprites)
+    {
+        for(BaseRef_t ref : bgos)
+        {
+            const int id = static_cast<int>(ref);
+            if(id <= 0 || id > numBackground)
+                continue;
+            const Background_t& bgo = Background[id];
+            if(bgo.Hidden || bgo.Type <= 0)
+                continue;
+            const int x = camX + s_round2int(bgo.Location.X);
+            const int y = camY + s_round2int(bgo.Location.Y);
+            const int w = BackgroundWidth[bgo.Type];
+            const int h = BackgroundHeight[bgo.Type];
+            if(w <= 0 || h <= 0 || x >= screenWidth || x + w <= 0)
+                continue;
+
+            if(!nearReflectionSurface(groups, x, y, w, h, true))
+                continue;
+
+            addSprite(sprites, GFXBackgroundBMP[bgo.Type],
+                      x, y, w, h, 0, h * BackgroundFrame[bgo.Type],
+                      screenWidth, screenHeight,
+                      nullptr, 0.0, 0, false, false, false);
+        }
+    }
+
+    static void drawReflections(const std::vector<Sprite>& sprites,
+                                const std::vector<ReflectionWaterGroup>& groups)
+    {
         for(const ReflectionWaterGroup& group : groups)
         {
             const int wy = group.surface_y;
@@ -1130,11 +1070,12 @@ namespace VisualFXExperiment
                 for(int stripY = startY; stripY < endY;)
                 {
                     int stripH = std::min(4, endY - stripY);
-                    // Never draw below the bottom edge of an individual
-                    // rectangle, even when neighbouring segments have
-                    // different depths.
+                    // Split at both edges so the clipping mask can widen
+                    // or narrow even in the middle of a four-pixel strip.
                     for(const ReflectionWaterRect& rect : group.rects)
                     {
+                        if(rect.top > stripY && rect.top < stripY + stripH)
+                            stripH = rect.top - stripY;
                         if(rect.bottom > stripY && rect.bottom < stripY + stripH)
                             stripH = rect.bottom - stripY;
                     }

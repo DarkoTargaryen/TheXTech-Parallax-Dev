@@ -2217,17 +2217,22 @@ void UpdateGraphicsScreen(Screen_t& screen)
                                              screenBackgrounds, screenSBlocks);
             // Add reflection-only sprites after shadows so new receivers do
             // not change the existing shadow system.
-            if(g_config.water_reflections)
+            // A fully submerged section has no reflective air/water boundary.
+            if(g_config.water_reflections && !UnderWater[S] && numWater > 0)
             {
-                VisualFXExperiment::appendResizableReflectionSprites(
-                    screenSBlocks, camX, camY,
-                    vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
-                VisualFXExperiment::appendBGOReflectionSprites(
-                    screenBackgrounds, camX, camY,
-                    vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
-                XRender::setDrawPlane(PLANE_LVL_BGO_NORM + 3);
-                VisualFXExperiment::drawReflections(visualFXSprites, camX, camY,
-                                                     vScreen[Z].Width, vScreen[Z].Height);
+                const auto groups = VisualFXExperiment::collectReflectionWaterGroups(
+                    camX, camY, vScreen[Z].Width, vScreen[Z].Height);
+                if(!groups.empty())
+                {
+                    VisualFXExperiment::appendResizableReflectionSprites(
+                        screenSBlocks, groups, camX, camY,
+                        vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
+                    VisualFXExperiment::appendBGOReflectionSprites(
+                        screenBackgrounds, groups, camX, camY,
+                        vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
+                    XRender::setDrawPlane(PLANE_LVL_BGO_NORM + 3);
+                    VisualFXExperiment::drawReflections(visualFXSprites, groups);
+                }
             }
         }
 
