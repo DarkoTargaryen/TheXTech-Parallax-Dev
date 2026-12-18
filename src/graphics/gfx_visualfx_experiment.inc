@@ -6,6 +6,10 @@ namespace VisualFXExperiment
     // Shared classification for emission and shadow-casting rules.
     static bool flameNPC(int type);
 
+    constexpr int reflectionDepth = 192;
+    // Both the waterline and its source can be one fade depth above the view.
+    constexpr int reflectionReach = 2 * reflectionDepth;
+
     struct Sprite
     {
         StdPicture* texture;
@@ -32,7 +36,7 @@ namespace VisualFXExperiment
                           bool castsShadow = true)
     {
         if(width <= 0 || height <= 0 || x > screenWidth + 64 || y > screenHeight + 64 ||
-           x + width < -64 || y + height < -64)
+           x + width < -64 || y + height < -reflectionReach)
             return;
         Sprite sprite = {&texture, x, y, width, height, srcX, srcY,
                          actorLocation != nullptr, isPlayer, 0.0, 0.0, 0.0, 0.0, restingSpeed,
@@ -49,7 +53,7 @@ namespace VisualFXExperiment
 
     static void collectSprites(const int camX, const int camY,
                                const int screenWidth, const int screenHeight,
-                               const std::vector<BlockRef_t>& mainBlocks,
+                               int reach,
                                std::vector<Sprite>& sprites)
     {
         sprites.clear();
@@ -187,7 +191,7 @@ namespace VisualFXExperiment
         }
 
         // NPCs include vines and enemies: use the engine's current animation frame.
-        for(NPCRef_t n : treeNPCQuery(-camX - 64, -camY - 64,
+        for(NPCRef_t n : treeNPCQuery(-camX - 64, -camY - reach,
                                       -camX + screenWidth + 64,
                                       -camY + screenHeight + 64, SORTMODE_NONE))
         {
@@ -208,6 +212,12 @@ namespace VisualFXExperiment
                       !flameNPC(npc.Type) && npc.Type != NPCID_WALL_SPARK);
         }
 
+    }
+
+    static void appendSolidBlocks(int camX, int camY, int screenWidth, int screenHeight,
+                                  const std::vector<BlockRef_t>& mainBlocks,
+                                  std::vector<Sprite>& sprites)
+    {
         // Ordinary blocks cast shadows but do not receive them.
         for(Block_t& b : mainBlocks)
         {
@@ -865,9 +875,9 @@ namespace VisualFXExperiment
         int camX, int camY, int screenWidth, int screenHeight)
     {
         std::vector<ReflectionWaterRect> remaining;
-        for(int n : treeWaterQuery(-camX, -camY,
-                                   -camX + screenWidth, -camY + screenHeight,
-                                   SORTMODE_ID))
+        // A visible pool can connect through rectangles outside the viewport.
+        // Seed only visible components, then follow all their connections.
+        for(int n = 1; n <= numWater; ++n)
         {
             const Water_t& water = Water[n];
             if(water.Hidden || water.Quicksand)
@@ -884,50 +894,42 @@ namespace VisualFXExperiment
         std::vector<ReflectionWaterGroup> groups;
         while(!remaining.empty())
         {
+            auto seed = std::find_if(remaining.begin(), remaining.end(),
+                [=](const ReflectionWaterRect& r) {
+                    return r.right > 0 && r.left < screenWidth &&
+                           r.bottom > 0 && r.top < screenHeight;
+                });
+            if(seed == remaining.end())
+                break;
             ReflectionWaterGroup group;
-            group.surface_y = remaining.back().top;
-            group.rects.push_back(remaining.back());
+            group.surface_y = seed->top;
+            group.rects.push_back(*seed);
+            *seed = remaining.back();
             remaining.pop_back();
 
-            // Iterate until no more connected segments can be absorbed.
-            // This handles arbitrary rectangle ordering and chain connections.
-            bool changed = true;
-            while(changed)
+            for(size_t j = 0; j < group.rects.size(); ++j)
             {
-                changed = false;
+                const auto current = group.rects[j];
                 for(size_t i = 0; i < remaining.size();)
                 {
-                    const ReflectionWaterRect& candidate = remaining[i];
-                    bool adjacent = false;
-                    for(const ReflectionWaterRect& current : group.rects)
+                    const auto& candidate = remaining[i];
+                    const int dx = std::min(candidate.right, current.right) -
+                                   std::max(candidate.left, current.left);
+                    const int dy = std::min(candidate.bottom, current.bottom) -
+                                   std::max(candidate.top, current.top);
+                    if(dx < 0 || dy < 0 || (dx == 0 && dy == 0))
                     {
-                        const int overlapX =
-                            std::min(candidate.right, current.right) -
-                            std::max(candidate.left, current.left);
-                        const int overlapY =
-                            std::min(candidate.bottom, current.bottom) -
-                            std::max(candidate.top, current.top);
-                        // A shared edge connects pools. A gap or a single
-                        // corner in common leaves them separate.
-                        if((overlapX > 0 && overlapY >= 0) ||
-                           (overlapY > 0 && overlapX >= 0))
-                        {
-                            adjacent = true;
-                            break;
-                        }
-                    }
-                    if(adjacent)
-                    {
-                        group.surface_y = std::min(group.surface_y, candidate.top);
-                        group.rects.push_back(candidate);
-                        remaining.erase(remaining.begin() + i);
-                        changed = true;
-                    }
-                    else
                         ++i;
+                        continue;
+                    }
+                    group.surface_y = std::min(group.surface_y, candidate.top);
+                    group.rects.push_back(candidate);
+                    remaining[i] = remaining.back();
+                    remaining.pop_back();
                 }
             }
-            groups.push_back(std::move(group));
+            if(group.surface_y > -reflectionDepth)
+                groups.push_back(std::move(group));
         }
         return groups;
     }
@@ -938,7 +940,7 @@ namespace VisualFXExperiment
         for(const auto& group : groups)
         {
             const int surface = group.surface_y;
-            if(y >= surface || y + h < surface - 192)
+            if(y >= surface || y + h < surface - reflectionDepth)
                 continue;
             // Skip the decorative surface row to avoid mirroring it.
             if(decoration && h <= 48 && y + h >= surface - 6 && y + h <= surface + 12)
@@ -1082,7 +1084,7 @@ namespace VisualFXExperiment
 
                     const int depth = stripY - wy;
                     // The original fade was 112px. Extend it gently to 192px.
-                    const double depthFade = std::max(0.0, 1.0 - depth / 192.0);
+                    const double depthFade = std::max(0.0, 1.0 - double(depth) / reflectionDepth);
                     if(depthFade <= 0.0)
                         break;
 

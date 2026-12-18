@@ -2208,7 +2208,12 @@ void UpdateGraphicsScreen(Screen_t& screen)
         if(!LevelEditor)
         {
             static std::vector<VisualFXExperiment::Sprite> visualFXSprites;
+            const bool reflectWater = g_config.water_reflections && !UnderWater[S] && numWater > 0;
             VisualFXExperiment::collectSprites(camX, camY,
+                vScreen[Z].Width, vScreen[Z].Height,
+                reflectWater ? VisualFXExperiment::reflectionReach : 64, visualFXSprites);
+            const size_t actorCount = visualFXSprites.size();
+            VisualFXExperiment::appendSolidBlocks(camX, camY,
                                                vScreen[Z].Width, vScreen[Z].Height,
                                                screenMainBlocks, visualFXSprites);
             // Classic shadows remain untouched by water reflection sprites.
@@ -2218,17 +2223,46 @@ void UpdateGraphicsScreen(Screen_t& screen)
             // Add reflection-only sprites after shadows so new receivers do
             // not change the existing shadow system.
             // A fully submerged section has no reflective air/water boundary.
-            if(g_config.water_reflections && !UnderWater[S] && numWater > 0)
+            if(reflectWater)
             {
                 const auto groups = VisualFXExperiment::collectReflectionWaterGroups(
                     camX, camY, vScreen[Z].Width, vScreen[Z].Height);
                 if(!groups.empty())
                 {
+                    // The normal draw caches can evict scenery while its
+                    // mirrored image is still visible. Query the source band
+                    // independently, once per view, without touching physics.
+                    int top = vScreen[Z].Height, bottom = 0;
+                    for(const auto& pool : groups)
+                    {
+                        top = std::min(top, pool.surface_y - VisualFXExperiment::reflectionDepth);
+                        bottom = std::max(bottom, pool.surface_y);
+                    }
+                    auto bounds = newLoc(-camX - 2, top - camY,
+                                               vScreen[Z].Width + 4, bottom - top);
+                    static std::vector<BlockRef_t> solid, sizable;
+                    static std::vector<BaseRef_t> scenery;
+                    solid.clear();
+                    sizable.clear();
+                    scenery.clear();
+                    for(BlockRef_t block : treeFLBlockQuery(bounds, SORTMODE_ID))
+                    {
+                        if(block->Hidden || block->Type <= 0)
+                            continue;
+                        if(BlockIsSizable[block->Type])
+                            sizable.push_back(block);
+                        else if(!BlockKills[block->Type])
+                            solid.push_back(block);
+                    }
+                    treeBackgroundQuery(scenery, bounds, SORTMODE_ID);
+                    visualFXSprites.resize(actorCount);
+                    VisualFXExperiment::appendSolidBlocks(camX, camY,
+                        vScreen[Z].Width, vScreen[Z].Height, solid, visualFXSprites);
                     VisualFXExperiment::appendResizableReflectionSprites(
-                        screenSBlocks, groups, camX, camY,
+                        sizable, groups, camX, camY,
                         vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
                     VisualFXExperiment::appendBGOReflectionSprites(
-                        screenBackgrounds, groups, camX, camY,
+                        scenery, groups, camX, camY,
                         vScreen[Z].Width, vScreen[Z].Height, visualFXSprites);
                     XRender::setDrawPlane(PLANE_LVL_BGO_NORM + 3);
                     VisualFXExperiment::drawReflections(visualFXSprites, groups);
