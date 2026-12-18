@@ -1,4 +1,4 @@
-// Standalone regression test: c++ -std=c++14 -pthread test/test_render_clock.cpp && ./a.out
+// Standalone regression test: c++ -std=c++11 -pthread test/test_render_clock.cpp && ./a.out
 #include "../src/render_clock.h"
 #include <cassert>
 #include <cmath>

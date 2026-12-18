@@ -4,8 +4,10 @@ namespace LevelMotion
 {
 struct Point
 {
-    double x = 0, y = 0;
-    int type = -1;
+    double x, y;
+    int type;
+    Point(double x_ = 0, double y_ = 0, int type_ = -1) :
+        x(x_), y(y_), type(type_) {}
 };
 
 struct Move
