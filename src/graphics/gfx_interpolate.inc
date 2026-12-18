@@ -18,6 +18,7 @@ struct Move
 
 static std::vector<Move> moves;
 static std::vector<Point> players, npcs, effects, blocks, backgrounds, views;
+static std::vector<Point> dimensions;
 static bool ready = false;
 static bool blend = false;
 static bool extra = false;
@@ -61,8 +62,17 @@ static void snapshot(bool smooth)
         moves.clear();
 
     players.resize(numPlayers + 1);
+    dimensions.resize(numPlayers + 1);
     for(int i = 1; i <= numPlayers; ++i)
-        capture(players, i, Player[i].Location, Player[i].Section * 16 + Player[i].Character);
+    {
+        auto& loc = Player[i].Location;
+        // Express the previous pose in the current hitbox. A change of
+        // stance alone must never move the feet or horizontal centre.
+        players[i].x += (dimensions[i].x - loc.Width) * 0.5;
+        players[i].y += dimensions[i].y - loc.Height;
+        dimensions[i] = {loc.Width, loc.Height, 0};
+        capture(players, i, loc, Player[i].Section * 16 + Player[i].Character);
+    }
     if(!smooth)
         return;
 
@@ -114,7 +124,7 @@ static void draw(double alpha)
         *m.y = m.from.y + (m.to.y - m.from.y) * alpha;
     }
 
-    if(g_config.pixel_camera)
+    if(g_config.pixel_camera || (g_levelClock.presenting && numPlayers == 1 && Player[1].Vine))
     {
         drawViews.resize(c_vScreenCount + 1);
         pixelAligned = true;

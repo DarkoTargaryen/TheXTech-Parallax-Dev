@@ -456,7 +456,7 @@ void GetvScreenAuto(vScreen_t& vscreen)
     // four full seconds of uninterrupted Up or Down by Player 1.
     const bool canLook = GamePaused == PauseCode::None && !qScreen &&
                          !ForcedControls && LevelMacro == LEVELMACRO_OFF &&
-                         cameraPlayer.Effect == PLREFF_NORMAL;
+                         cameraPlayer.Effect == PLREFF_NORMAL && !cameraPlayer.Vine;
     const int direction = (canLook && cameraPlayer.Controls.Up != cameraPlayer.Controls.Down)
         ? (cameraPlayer.Controls.Up ? 1 : -1) : 0;
 
@@ -505,6 +505,7 @@ void GetvScreenAuto(vScreen_t& vscreen)
     bool foundPlayer = false;
     double topY = 0.0, bottomY = 0.0;
     double maxFallSpeed = 0.0;
+    bool climbing = false;
     for(int i = 0; i < screen.player_count; ++i)
     {
         const Player_t& player = Player[screen.players[i]];
@@ -517,7 +518,10 @@ void GetvScreenAuto(vScreen_t& vscreen)
             topY = playerTop;
         if(!foundPlayer || playerBottom > bottomY)
             bottomY = playerBottom;
-        maxFallSpeed = SDL_max(maxFallSpeed, player.Location.SpeedY);
+        if(player.Vine)
+            climbing = true;
+        else
+            maxFallSpeed = SDL_max(maxFallSpeed, player.Location.SpeedY);
         foundPlayer = true;
     }
     if(!foundPlayer || bottomY - topY > vscreen.Height - 160.0)
@@ -566,7 +570,7 @@ void GetvScreenAuto(vScreen_t& vscreen)
     if(y > maxY) y = maxY;
     if(extraHeight <= 0.0)
         y = minY;
-    else if(extraHeight < 140.0 &&
+    else if(!climbing && extraHeight < 140.0 &&
             bottomY >= section.Height - 96.0 && maxFallSpeed <= 0.5)
     {
         // Gently settle toward the floor when returning to low ground.
@@ -589,7 +593,10 @@ void GetvScreenAuto(vScreen_t& vscreen)
     // slow before reaching the target, avoiding instant 7px/frame starts.
     // A high fall speed raises the cap so the player cannot outrun the view.
     const double delta = targetY - y;
-    if(std::abs(delta) < 0.35)
+    // A slowly moving climb target repeatedly trips the braking threshold.
+    // Follow small steps exactly, retaining easing for large corrections.
+    if((climbing && maxFallSpeed <= 0.0 && std::abs(delta) <= 4.0) ||
+       std::abs(delta) < 0.35)
     {
         y = targetY;
         look.follow_velocity_y = 0.0;
