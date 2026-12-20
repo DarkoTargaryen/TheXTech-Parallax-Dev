@@ -1843,7 +1843,7 @@ void PlayerFrame(Player_t &p)
     }
 
 // sliding frames
-    if(p.Slide && (p.Character == 1 || p.Character == 2))
+    if(p.Slide && (p.Character == 1 || p.Character == 2 || p.Character == 3))
     {
         if(p.Location.SpeedX != 0.0)
         {
@@ -2637,16 +2637,6 @@ void PlayerFrame(Player_t &p)
                 p.MountOffsetY -= (64 - p.Location.Height);
                 p.YoshiBY -= (64 - p.Location.Height);
                 p.YoshiTY -= (64 - p.Location.Height);
-            }
-
-            // Peach lacks dedicated riding frames. Align her airborne or
-            // crouching pose to the saddle, including Yoshi's walking bob.
-            if(p.Character == 3)
-            {
-                p.Frame = p.Duck ? 7 : 4;
-                const int poseHeight = p.Duck ? Physics.PlayerDuckHeight[p.Character][p.State]
-                                              : Physics.PlayerHeight[p.Character][p.State];
-                p.MountOffsetY += 44 - poseHeight;
             }
 
             p.YoshiBX -= 4;

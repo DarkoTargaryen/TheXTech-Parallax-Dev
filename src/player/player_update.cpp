@@ -159,7 +159,7 @@ void UpdatePlayer()
 
                 if(Player[A].Slope > 0 && Player[A].Controls.Down &&
                    Player[A].Mount == 0 && Player[A].HoldingNPC == 0 &&
-                   !(Player[A].Character == 3 || Player[A].Character == 4 || Player[A].Character == 5) &&
+                   Player[A].Character <= 3 &&
                    Player[A].GrabTime == 0)
                 {
                     if(Player[A].Duck)
@@ -317,7 +317,7 @@ void UpdatePlayer()
                         UpdateYoshiMusic();
                     }
 
-                    if(Player[A].Slide)
+                    if(Player[A].Character != 3 && Player[A].Slide)
                         Player[A].Slide = false;
 
                     // Link retains the heart system; Peach and Toad use reserve items.
