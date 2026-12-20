@@ -1861,7 +1861,8 @@ void PlayerFrame(Player_t &p)
                 }
             }
         }
-        p.Frame = 24;
+        // Small Peach uses sheet cell (5,5) facing right, (4,3) facing left.
+        p.Frame = (p.Character == 3 && p.State == 1) ? 6 : 24;
         return;
     }
 
@@ -2637,6 +2638,16 @@ void PlayerFrame(Player_t &p)
                 p.MountOffsetY -= (64 - p.Location.Height);
                 p.YoshiBY -= (64 - p.Location.Height);
                 p.YoshiTY -= (64 - p.Location.Height);
+            }
+
+            if(p.Character == 3 && p.State == 1)
+            {
+                // Small Peach reuses her walk and duck sprites. Keep both
+                // anchored to the saddle after applying Yoshi's movement.
+                p.Frame = p.Duck ? 7 : 2;
+                const int poseHeight = p.Duck ? Physics.PlayerDuckHeight[p.Character][p.State]
+                                              : Physics.PlayerHeight[p.Character][p.State];
+                p.MountOffsetY += 44 - poseHeight;
             }
 
             p.YoshiBX -= 4;
