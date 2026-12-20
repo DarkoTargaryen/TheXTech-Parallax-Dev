@@ -147,58 +147,63 @@ void DrawInterface(int Z, int numScreens)
     // draw non-battle mode info
     if(!BattleMode)
     {
-        int coins_x = right_margin + 14;
+        // Anchor counters to the active viewport, including split screens.
+        const int viewWidth = static_cast<int>(vScreen[Z].Width);
+        const int inset = SDL_max(8, SDL_min(32, viewWidth / 40)) +
+                          (viewWidth == XRender::TargetW ? XRender::TargetOverscanX : 0);
+        const int coins_score_text_right = viewWidth - inset;
+        auto& coin_icon = (Player[first_plr_idx].Character == 5) ? GFX.Interface[6] : GFX.Interface[2];
+        const int coins_length = int(coinsStr.size()) * 18;
+        const int coins_x = coins_score_text_right - SDL_max(36, coins_length)
+                            - coin_icon.w - GFX.Interface[1].w - 16;
+        const int lifeWidth = g_config.modern_lives_system ?
+            (GFX.Balance.inited ? GFX.Balance.w / 2 : GFX.Interface[2].w + 16) :
+            GFX.Interface[3].w;
+        const int lives_stars_x = inset + SDL_max(lifeWidth, static_cast<int>(GFX.Interface[5].w));
+
+        // Reserve seven score digits even before the score grows. On narrow
+        // views move both counters below the central player displays.
+        const int sideRoom = CenterX - inset - 42 * plr_count;
+        const int statsY = ScreenTop + (sideRoom < 134 ? 80 : 32);
 
         // Indicate key
         if(someone_has_key)
-            XRender::renderTextureBasic(coins_x - 24, ScreenTop + 16 + 10, GFX.Interface[0]);
+            XRender::renderTextureBasic(coins_x - 24, statsY, GFX.Interface[0]);
 
         // Print coins on the screen
-        auto& coin_icon = (Player[first_plr_idx].Character == 5) ? GFX.Interface[6] : GFX.Interface[2];
-        XRender::renderTextureBasic(coins_x, ScreenTop + 16 + 10, coin_icon);
+        XRender::renderTextureBasic(coins_x, statsY, coin_icon);
 
-        XRender::renderTextureBasic(coins_x + coin_icon.w + 8, ScreenTop + 16 + 11, GFX.Interface[1]);
+        XRender::renderTextureBasic(coins_x + coin_icon.w + 8, statsY + 1, GFX.Interface[1]);
 
-        // note: the 36px at end gives 8px of padding between "x" icon and text when there are 2 digits
-        int coins_score_text_right = (coins_x + coin_icon.w + 8 + GFX.Interface[1].w + 8 + 36);
-
-        int coins_length = int(coinsStr.size()) * 18;
         SuperPrint(coinsStr, 1,
                    coins_score_text_right - coins_length,
-                   ScreenTop + 16 + 11);
+                   statsY + 1);
 
         // Print score below coins (match right align)
         int score_length = int(scoreStr.size()) * 18;
         SuperPrint(scoreStr, 1,
                    coins_score_text_right - score_length,
-                   ScreenTop + 16 + 31);
+                   statsY + 21);
 
         // Print lives on the screen
-        int lives_stars_x = left_margin - 60; // excludes life / star icon width
         int lives_stars_text_left = lives_stars_x + 8 + GFX.Interface[1].w + 8;
 
-        DrawLives(lives_stars_x, ScreenTop + 16 + 10, Lives, g_100s);
+        DrawLives(lives_stars_x, statsY, Lives, g_100s);
 
         // Print stars on the screen
         if(numStars > 0)
         {
-            XRender::renderTextureBasic(lives_stars_x - GFX.Interface[5].w, ScreenTop + 16 + 30, GFX.Interface[5]);
-            XRender::renderTextureBasic(lives_stars_x + 8, ScreenTop + 16 + 31, GFX.Interface[1]);
+            XRender::renderTextureBasic(lives_stars_x - GFX.Interface[5].w, statsY + 20, GFX.Interface[5]);
+            XRender::renderTextureBasic(lives_stars_x + 8, statsY + 21, GFX.Interface[1]);
 
             SuperPrint(numStarsStr, 1,
                        lives_stars_text_left,
-                       ScreenTop + 16 + 31);
+                       statsY + 21);
         }
 
-        // draw medals at top-right side of HUD
-        int medals_x = SDL_min(static_cast<int>(vScreen[Z].Width), CenterX + 320) - 16;
-        int medals_y = ScreenTop + 32;
-
-        if(vScreen[Z].Width > 440 && vScreen[Z].Width < 640)
-            medals_x = coins_score_text_right;
-
-        if(vScreen[Z].Width < 640 || plr_count > 2)
-            medals_y = ScreenTop + 4;
+        // Keep medals clear of the right-aligned score and reserve boxes.
+        const int medals_x = coins_score_text_right;
+        const int medals_y = SDL_max(statsY + 44, ScreenTop + 80);
 
         DrawMedals(medals_x, medals_y, false, g_curLevelMedals.max, g_curLevelMedals.prev, 0, g_curLevelMedals.got, g_curLevelMedals.life);
     }
