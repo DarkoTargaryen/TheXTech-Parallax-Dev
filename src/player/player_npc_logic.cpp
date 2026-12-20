@@ -568,7 +568,7 @@ void PlayerNPCLogic(int A, bool& tempSpring, bool& tempShell, int& MessageNPC, c
 
                                         PlaySoundSpatial(SFX_Stomp, Player[A].Location);
                                     }
-                                    else if(NPCIsYoshi(NPC[B]) && (Player[A].Character == 1 || Player[A].Character == 2))
+                                    else if(NPCIsYoshi(NPC[B]) && (Player[A].Character == 1 || Player[A].Character == 2 || Player[A].Character == 3))
                                     {
                                         UnDuck(Player[A]);
                                         NPC[B].Killed = 9;

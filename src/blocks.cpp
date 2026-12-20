@@ -762,11 +762,11 @@ void BlockHit(int A, bool HitDown, int whatPlayer)
                             NPC[numNPCs] = templateNpc;
                         }
                         NPC_t& powerup = NPC[numNPCs];
-                        // A Yoshi block gives Mario/Luigi the original Yoshi.
-                        // Peach, Toad and Link get a compatible shoe instead.
+                        // A Yoshi block gives Mario, Luigi and Peach the original Yoshi.
+                        // Toad and Link get a compatible shoe instead.
                         // A shoe block already gives everyone the same shoe.
                         if(yoshiBlock && Player[item + 1].Character != 1 &&
-                           Player[item + 1].Character != 2)
+                           Player[item + 1].Character != 2 && Player[item + 1].Character != 3)
                         {
                             powerup.Type = NPCID_GRN_BOOT;
                             powerup.Special = 0;

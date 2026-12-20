@@ -310,7 +310,7 @@ void UpdatePlayer()
                     // power up limiter
                     // If (.Character = 3 Or .Character = 4) And .State > 3 And .State <> 7 Then .State = 2
 
-                    if(Player[A].Mount == 3)
+                    if(Player[A].Mount == 3 && Player[A].Character != 3)
                     {
                         PlayerHurt(A);
                         Player[A].Mount = 0;
