@@ -2307,29 +2307,29 @@ void PlayerFrame(Player_t &p)
                                 if(p.Location.SpeedX > Physics.PlayerWalkSpeed + 1.5 || p.Location.SpeedX < -Physics.PlayerWalkSpeed - 1.5)
                                     p.FrameCount += 1;
 
+                                const bool marioRun = p.Character == 1 &&
+                                    (p.State == 2 || p.State == 3 || p.State == 6 || p.State == 7);
+                                const bool luigiRun = p.Character == 2 && p.State != 1;
+                                const bool useRunFrames = (p.CanFly && p.Character != 3) ||
+                                    ((marioRun || luigiRun) && std::abs(p.Location.SpeedX) >= Physics.PlayerRunSpeed - 0.25);
+
                                 if(p.FrameCount >= 5 && p.FrameCount < 10)
                                 {
-                                    if((p.CanFly && p.Character != 3) ||
-                                       (p.Character == 2 && p.State != 1 &&
-                                        std::abs(p.Location.SpeedX) >= Physics.PlayerRunSpeed - 0.25))
+                                    if(useRunFrames)
                                         p.Frame = 16;
                                     else
                                         p.Frame = 1;
                                 }
                                 else if(p.FrameCount >= 10 && p.FrameCount < 15)
                                 {
-                                    if((p.CanFly && p.Character != 3) ||
-                                       (p.Character == 2 && p.State != 1 &&
-                                        std::abs(p.Location.SpeedX) >= Physics.PlayerRunSpeed - 0.25))
+                                    if(useRunFrames)
                                         p.Frame = 17;
                                     else
                                         p.Frame = 2;
                                 }
                                 else if(p.FrameCount >= 15 && p.FrameCount < 20)
                                 {
-                                    if((p.CanFly && p.Character != 3) ||
-                                       (p.Character == 2 && p.State != 1 &&
-                                        std::abs(p.Location.SpeedX) >= Physics.PlayerRunSpeed - 0.25))
+                                    if(useRunFrames)
                                         p.Frame = 18;
                                     else
                                         p.Frame = 3;
@@ -2337,9 +2337,7 @@ void PlayerFrame(Player_t &p)
                                 else if(p.FrameCount >= 20)
                                 {
                                     p.FrameCount -= 20;
-                                    if((p.CanFly && p.Character != 3) ||
-                                       (p.Character == 2 && p.State != 1 &&
-                                        std::abs(p.Location.SpeedX) >= Physics.PlayerRunSpeed - 0.25))
+                                    if(useRunFrames)
                                         p.Frame = 17;
                                     else
                                         p.Frame = 2;
