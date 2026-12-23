@@ -2352,7 +2352,8 @@ void UpdateGraphicsScreen(Screen_t& screen)
         // Match normal player priority on both sides of the warp transition.
         for(int A = numPlayers; A >= 1; --A)
         {
-            if(!Player[A].Dead && !Player[A].Immune2 && Player[A].TimeToLive == 0 && Player[A].Effect == PLREFF_WARP_PIPE)
+            if(!Player[A].Dead && !Player[A].Immune2 && Player[A].TimeToLive == 0 && Player[A].Effect == PLREFF_WARP_PIPE &&
+               Player[A].Effect2 != 1 && Player[A].Effect2 < 128)
                 DrawPlayer(Player[A], Z);
             // separated player warp draw logic has now been removed!
         }
@@ -2810,7 +2811,18 @@ void UpdateGraphicsScreen(Screen_t& screen)
             bool player_door_scroll = (p.Effect == PLREFF_WARP_DOOR && p.Effect2 >= 128);
 
             if(!p.Dead && p.TimeToLive == 0 && !(p.Effect == PLREFF_WARP_PIPE || p.Effect == PLREFF_TURN_LEAF || p.Effect == PLREFF_WAITING || p.Effect == PLREFF_PET_INSIDE || player_door_scroll))
-                DrawPlayer(p, Z);
+            {
+                if(p.Effect == PLREFF_RESPAWN && p.respawnHold > 0)
+                {
+                    // Same three-tick cadence as damage immunity. Keep a
+                    // translucent silhouette even on the dim frames.
+                    const int ticks = p.respawnDescent + p.respawnHold;
+                    const int alpha = (ticks / 3) % 2 ? 88 : 192;
+                    DrawPlayer(p, Z, XTColor(255, 255, 255, alpha));
+                }
+                else
+                    DrawPlayer(p, Z);
+            }
         }
         //'normal player end
 

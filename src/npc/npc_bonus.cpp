@@ -185,6 +185,15 @@ void CheckAfterStarTake(bool many)
 
 static void s_MovePlayersToExit(int got_exit_A)
 {
+    if(numPlayers > 1 && !g_ClonedPlayerMode && !BattleMode)
+    {
+        // Only the collector needs to walk offscreen to finish a card exit.
+        if(LevelMacro == LEVELMACRO_CARD_ROULETTE_EXIT && LevelMacroWhich != -1)
+            LevelMacroWhich = got_exit_A;
+        clearScreenFaders();
+        return;
+    }
+
     const auto& p_A = Player[got_exit_A];
 
     for(int C = 1; C <= numPlayers; C++)

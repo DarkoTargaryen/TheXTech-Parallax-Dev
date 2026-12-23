@@ -250,6 +250,51 @@ bool PlayerScrollingInWarp(const Player_t& p)
         && (p.Effect2 >= 128 && p.Effect2 <= 128 + plr_warp_scroll_max_frames);
 }
 
+// Keep teammates in place through the entrance animation. They only
+// join once the leader is fully inside and the transition has begun.
+static void s_joinWarpTransition(int A, Screen_t& screen, const Warp_t& warp,
+                                 const Location_t& exit, bool scrolling)
+{
+    const auto& leader = Player[A];
+    if(screen.Type != ScreenTypes::SharedScreen || screen.player_count < 2 ||
+       vScreenCollision(vScreenIdxByPlayer(A), exit))
+        return;
+
+    SharedScreenAvoidJump_Pre(screen);
+    for(int i = 0; i < screen.player_count; ++i)
+    {
+        const int B = screen.players[i];
+        auto& peer = Player[B];
+        if(B == A || peer.TimeToLive || (peer.Dead && peer.Effect != PLREFF_COOP_WINGS))
+            continue;
+        if(!warp.NoYoshi && InOnscreenPet(B, screen))
+            continue;
+        if(peer.Effect == leader.Effect && peer.Warp == leader.Warp &&
+           peer.WarpBackward == leader.WarpBackward)
+            continue;
+
+        peer.Dead = false;
+        RemoveFromPet(B);
+        s_WarpReleaseItems(warp, B, leader.WarpBackward, false);
+        peer.Warp = leader.Warp;
+        peer.WarpBackward = leader.WarpBackward;
+        peer.Effect = leader.Effect;
+        peer.Effect2 = leader.Effect2;
+        peer.Location.SpeedX = 0;
+        peer.Location.SpeedY = 0;
+        if(scrolling)
+        {
+            // The scroll is hidden. Keep the camera tracking the group and
+            // compensate for slots that still have to run this tick.
+            peer.Location.X = leader.Location.X + (leader.Location.Width - peer.Location.Width) * 0.5;
+            peer.Location.Y = leader.Location.Y + leader.Location.Height - peer.Location.Height;
+            if(B > A)
+                peer.Effect2 += 1;
+        }
+    }
+    SharedScreenAvoidJump_Post(screen, scrolling ? 0 : 200);
+}
+
 void PlayerEffectWarpPipe(int A)
 {
     Player_t& p = Player[A];
@@ -403,54 +448,8 @@ void PlayerEffectWarpPipe(int A)
         if(p.HoldingNPC > 0 && p.HoldingNPC <= numNPCs)
             treeNPCUpdate(p.HoldingNPC);
 
-        // teleport other players into the pipe warp
-        if(is_shared_screen && Maths::iRound(leftToGoal) == 8)
-        {
-            int vscreen_A = vScreenIdxByPlayer(A);
-            bool do_tele = !vScreenCollision(vscreen_A, warp_exit);
-
-            if(do_tele)
-            {
-                SharedScreenAvoidJump_Pre(screen);
-
-                for(int plr_i = 0; plr_i < screen.player_count; plr_i++)
-                {
-                    int o_A = screen.players[plr_i];
-                    if(o_A == A)
-                        continue;
-
-                    Player_t& o_p = Player[o_A];
-
-                    // revive someone in wings and bring to warp
-                    if(o_p.Effect == PLREFF_COOP_WINGS)
-                        o_p.Dead = false;
-
-                    // in the mouth of an onscreen player's Pet?
-                    bool in_onscreen_pet = !warp.NoYoshi && InOnscreenPet(o_A, screen);
-
-                    bool status_match = (o_p.Effect == p.Effect && o_p.Warp == p.Warp && o_p.WarpBackward == p.WarpBackward);
-
-                    if(!o_p.Dead && o_p.TimeToLive == 0 && !in_onscreen_pet && !status_match)
-                    {
-                        RemoveFromPet(o_A);
-
-                        s_WarpReleaseItems(warp, o_A, p.WarpBackward, false);
-
-                        o_p.Warp = p.Warp;
-                        o_p.WarpBackward = p.WarpBackward;
-                        o_p.Effect = p.Effect;
-                        // Start at the entrance and join the shared exit below.
-                        o_p.Effect2 = 0;
-                        o_p.Location.X = warp_enter.X + warp_enter.Width / 2.0 - o_p.Location.Width / 2.0;
-                        o_p.Location.Y = warp_enter.Y + warp_enter.Height / 2.0 - o_p.Location.Height / 2.0;
-                        o_p.Location.SpeedX = 0.0;
-                        o_p.Location.SpeedY = 0.0;
-                    }
-                }
-
-                SharedScreenAvoidJump_Post(screen, (do_scroll) ? 0 : 200);
-            }
-        }
+        if(is_shared_screen && p.Effect2 > 0)
+            s_joinWarpTransition(A, screen, warp, warp_exit, do_scroll);
 
         // D_pLogDebug("Warping: %g (same section? %s!)", leftToGoal, SectionCollision(p.Section, warp_exit) ? "yes" : "no");
 
@@ -1007,61 +1006,14 @@ void PlayerEffectWarpDoor(int A)
     // trigger warp fader when p.Effect2 is 5 (for normal animations) or 20 (for none/scroll animations)
     s_WarpFaderLogic(false, A, warp.transitEffect, warp_enter, fiEqual(p.Effect2, 5), !is_level_quit && !same_section && fiEqual(p.Effect2, 20));
 
-    // teleport other players into door in shared screen mode
     Screen_t& screen = ScreenByPlayer(A);
-    bool is_shared_screen = (screen.Type == 3);
-    if(is_shared_screen && fiEqual(p.Effect2, 15))
-    {
-        int vscreen_A = vScreenIdxByPlayer(A);
-        bool do_tele = is_shared_screen && !vScreenCollision(vscreen_A, warp_exit);
-
-        if(do_tele)
-        {
-            SharedScreenAvoidJump_Pre(screen);
-
-            for(int plr_i = 0; plr_i < screen.player_count; plr_i++)
-            {
-                int o_A = screen.players[plr_i];
-                if(o_A == A)
-                    continue;
-
-                Player_t& o_p = Player[o_A];
-
-                // revive someone in wings and bring to warp
-                if(o_p.Effect == PLREFF_COOP_WINGS)
-                    o_p.Dead = false;
-
-                // in the mouth of an onscreen player's Pet?
-                bool in_onscreen_pet = !warp.NoYoshi && InOnscreenPet(o_A, screen);
-
-                bool status_match = (o_p.Effect == p.Effect && o_p.Warp == p.Warp && o_p.WarpBackward == p.WarpBackward);
-
-                if(!o_p.Dead && o_p.TimeToLive == 0 && !in_onscreen_pet && !status_match)
-                {
-                    RemoveFromPet(o_A);
-
-                    s_WarpReleaseItems(warp, o_A, p.WarpBackward, false);
-
-                    o_p.Warp = p.Warp;
-                    o_p.WarpBackward = p.WarpBackward;
-                    o_p.Effect = p.Effect;
-                    // 1 frame behind so that this player will exit first
-                    o_p.Effect2 = 14;
-                    o_p.Location.X = warp_enter.X + warp_enter.Width / 2.0 - o_p.Location.Width / 2.0;
-                    o_p.Location.Y = warp_enter.Y + warp_enter.Height - o_p.Location.Height;
-                    o_p.Location.SpeedX = 0.0;
-                    o_p.Location.SpeedY = 0.0;
-                }
-            }
-
-            SharedScreenAvoidJump_Post(screen, (do_scroll) ? 0 : 200);
-        }
-    }
+    bool is_shared_screen = (screen.Type == ScreenTypes::SharedScreen);
 
     // start the scroll effect
     if(do_scroll && fiEqual(p.Effect2, 29))
     {
         s_InitWarpScroll(p, warp_enter, warp_exit, 30);
+        s_joinWarpTransition(A, screen, warp, warp_exit, true);
         SoundPause[SFX_Door] = 60;
     }
     // process the scroll effect
@@ -1093,6 +1045,8 @@ void PlayerEffectWarpDoor(int A)
     // finalize the warp
     if(p.Effect2 >= 30 && p.Effect2 < 128)
     {
+        if(!do_scroll)
+            s_joinWarpTransition(A, screen, warp, warp_exit, false);
         if(warp.NoYoshi)
         {
             s_WarpStealMount(A);

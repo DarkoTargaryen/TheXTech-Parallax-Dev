@@ -1830,7 +1830,8 @@ void UpdateMacro()
             auto &c = p.Controls;
             if(p.Location.X < level[p.Section].Width && !p.Dead)
             {
-                OnScreen = true;
+                if(LevelMacroWhich <= 0 || LevelMacroWhich == A || LevelMacroWhich > numPlayers)
+                    OnScreen = true;
                 c.Down = false;
                 c.Drop = false;
                 c.Jump = false;
@@ -1881,6 +1882,7 @@ void UpdateMacro()
             if((!is_cheat && LevelMacroCounter >= 100) || (is_cheat && LevelMacroCounter >= 316))
             {
                 LevelBeatCode = BEATCODE_CARD_ROULETTE;
+                LevelMacroWhich = 0;
                 LevelMacro = LEVELMACRO_OFF;
                 LevelMacroCounter = 0;
                 EndLevel = true;

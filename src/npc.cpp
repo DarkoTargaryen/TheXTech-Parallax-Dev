@@ -3074,17 +3074,21 @@ void NPCSpecial(int A)
 
                             LevelMacro = LEVELMACRO_GOAL_TAPE_EXIT;
 
-                            for(int j = 1; j <= numPlayers; j++)
+                            // Co-op players walk from their own locations.
+                            if(g_ClonedPlayerMode || BattleMode)
                             {
-                                if(i == j) // And DScreenType <> 5 Then
-                                    continue;
-                                Player[j].Section = p.Section;
-                                Player[j].Location.Y = p.Location.Y + p.Location.Height - p.Location.Height;
-                                Player[j].Location.X = p.Location.X + p.Location.Width / 2.0 - p.Location.Width / 2.0;
-                                Player[j].Location.SpeedX = 0;
-                                Player[j].Location.SpeedY = 0;
-                                Player[j].Effect = PLREFF_WAITING;
-                                Player[j].Effect2 = -i;
+                                for(int j = 1; j <= numPlayers; j++)
+                                {
+                                    if(i == j) // And DScreenType <> 5 Then
+                                        continue;
+                                    Player[j].Section = p.Section;
+                                    Player[j].Location.Y = p.Location.Y + p.Location.Height - p.Location.Height;
+                                    Player[j].Location.X = p.Location.X + p.Location.Width / 2.0 - p.Location.Width / 2.0;
+                                    Player[j].Location.SpeedX = 0;
+                                    Player[j].Location.SpeedY = 0;
+                                    Player[j].Effect = PLREFF_WAITING;
+                                    Player[j].Effect2 = -i;
+                                }
                             }
 
                             StopMusic();
