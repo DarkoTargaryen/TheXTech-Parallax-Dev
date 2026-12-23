@@ -752,6 +752,8 @@ void SetupPlayers()
         Player[A].TailCount = 0;
         Player[A].HasKey = false;
         Player[A].TimeToLive = 0;
+        Player[A].respawnDelay = 0;
+        Player[A].respawnHold = 0;
         Player[A].Warp = 0;
         Player[A].WarpCD = 0;
         Player[A].WarpBackward = false;
@@ -1249,6 +1251,37 @@ void PlayerDead(int A)
     PlayerDeathEffect(A);
 
     p.TimeToLive = 1;
+    p.respawnHold = 0;
+    if(numPlayers > 1 && !BattleMode && !GameMenu && !GameOutro && !g_ClonedPlayerMode)
+    {
+        p.respawnDelay = 5 * 65;
+
+        // A player still waiting to launch cannot save a team wipe.
+        bool survivor = false;
+        for(int i = 1; i <= numPlayers; ++i)
+        {
+            const auto& other = Player[i];
+            if(!other.Dead && !other.TimeToLive && !(other.respawnHold && other.Effect == PLREFF_RESPAWN))
+                survivor = true;
+        }
+
+        if(!survivor)
+        {
+            // Let the usual EveryonesDead path handle the single life charge.
+            for(int i = 1; i <= numPlayers; ++i)
+            {
+                auto& other = Player[i];
+                other.respawnDelay = 0;
+                if(other.respawnHold && other.Effect == PLREFF_RESPAWN)
+                {
+                    other.respawnHold = 0;
+                    other.Effect = PLREFF_NORMAL;
+                    other.Effect2 = 0;
+                    KillPlayer(i);
+                }
+            }
+        }
+    }
 
     if(CheckLiving() == 0 && !GameMenu && !BattleMode)
     {
@@ -4297,41 +4330,121 @@ void RespawnPlayerTo(int A, int TargetPlayer)
     }
 }
 
+// Find room for the returning Super player near the centre of the live view.
+static bool s_returnToScreen(int A, int target)
+{
+    auto& p = Player[A];
+    const auto& leader = Player[target];
+    const auto& view = vScreenByPlayer(target);
+    const auto& bounds = level[leader.Section];
+    Location_t spot{};
+    spot.Width = Physics.PlayerWidth[p.Character][2];
+    spot.Height = Physics.PlayerHeight[p.Character][2];
+
+    for(int radius = 0; radius <= 8; ++radius)
+    {
+        for(int dx = -radius; dx <= radius; ++dx)
+        {
+            const int dy = radius - std::abs(dx);
+            for(int y = -dy; y <= dy; y += (dy > 0 ? 2 * dy : 1))
+            {
+                spot.X = -view.X + (view.Width - spot.Width) * 0.5 + dx * 32;
+                spot.Y = -view.Y + (view.Height - spot.Height) * 0.5 + y * 32;
+                if(spot.X < bounds.X || spot.Y < bounds.Y ||
+                   spot.X + spot.Width > bounds.Width || spot.Y + spot.Height > bounds.Height ||
+                   spot.X < -view.X || spot.X + spot.Width > -view.X + view.Width ||
+                   spot.Y < -view.Y || spot.Y + spot.Height > -view.Y + view.Height)
+                    continue;
+
+                bool blocked = false;
+                for(BlockRef_t ref : treeBlockQuery(spot, SORTMODE_NONE))
+                {
+                    const Block_t& b = ref;
+                    if(b.Hidden || b.Invis || BlockCheckPlayerFilter((int)ref, A))
+                        continue;
+                    if(!BlockHurts[b.Type] && !BlockKills[b.Type] &&
+                       (BlockNoClipping[b.Type] || BlockIsSizable[b.Type] || BlockOnlyHitspot1[b.Type]))
+                        continue;
+                    if(CheckCollision(spot, b.Location))
+                    {
+                        blocked = true;
+                        break;
+                    }
+                }
+                if(blocked)
+                    continue;
+
+                p.State = 2;
+                p.Hearts = (p.Character == 5) ? 2 : 0;
+                p.Section = leader.Section;
+                RespawnPlayer(A, leader.Direction, spot.X + spot.Width / 2, spot.Y + spot.Height, view);
+                p.Location.Y = p.Effect2;
+                p.respawnDelay = 0;
+                p.respawnHold = 3 * 65;
+                p.Immune2 = false;
+                p.Duck = p.Slide = p.SlideKill = p.SpinJump = p.ShellSurf = false;
+                p.Jump = p.GrabTime = p.Vine = p.Slope = p.StandingOnNPC = 0;
+                p.FloatTime = 0;
+                p.coyoteFrames = p.jumpBufferFrames = p.spinBufferFrames = 0;
+                PlaySoundSpatial(SFX_DropItem, p.Location);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void StealBonus()
 {
-    int A = 0;
-    int B = 0;
-    int C = 0;
-    UNUSED(C);
-
-    // dead players steal life
-    if(BattleMode || GameMenu || GameOutro || g_ClonedPlayerMode)
+    if(BattleMode || GameMenu || GameOutro || g_ClonedPlayerMode || !CheckLiving())
         return;
 
-    // NOTE: legacy code here accepted TimeToLive <= 0, CheckLiving() requires TimeToLive == 0. TimeToLive should never be negative.
-    int alive = CheckLiving();
-    if(!alive)
-        return;
-
-    for(A = 1; A <= numPlayers; A++)
+    for(int A = 1; A <= numPlayers; ++A)
     {
-        if(Player[A].Dead && Player[A].Effect != PLREFF_COOP_WINGS)
+        auto& p = Player[A];
+        if(p.respawnHold > 0)
         {
-            // find other player
-            if(LevelMacro == LEVELMACRO_OFF)
+            if(p.Effect != PLREFF_RESPAWN || p.Dead || p.TimeToLive)
+                p.respawnHold = 0;
+            else if(--p.respawnHold == 0 || p.Controls.Jump || p.Controls.AltJump)
             {
-                if(Player[A].Controls.Jump || Player[A].Controls.Run)
-                {
-                    B = CheckNearestLiving(A);
-
-                    // Individual multiplayer respawns are free.
-                    // Respawn as Super (big) with two hearts for heart-based characters.
-                    Player[A].State = 2;
-                    Player[A].Hearts = (Player[A].Character == 5) ? 2 : 0;
-                    RespawnPlayerTo(A, B);
-                    PlaySoundSpatial(SFX_DropItem, Player[B].Location);
-                }
+                // Release before movement so the normal jump code sees a foothold.
+                p.respawnHold = 0;
+                p.Effect = PLREFF_NORMAL;
+                p.Effect2 = 0;
+                p.Location.SpeedY = 0;
+                p.JumpRelease = p.CanJump = p.CanAltJump = true;
+                p.Immune = 50;
+                p.Immune2 = false;
             }
+        }
+
+        if(p.respawnDelay > 1)
+        {
+            --p.respawnDelay;
+            continue;
+        }
+        if(!p.Dead || p.Effect == PLREFF_COOP_WINGS || LevelMacro != LEVELMACRO_OFF)
+            continue;
+
+        int B = CheckNearestLiving(A);
+        if(!B)
+            continue;
+
+        if(p.respawnDelay)
+        {
+            // Wait for a stable view during warps. Retry if the centre is obstructed.
+            const auto effect = Player[B].Effect;
+            if(effect != PLREFF_WARP_PIPE && effect != PLREFF_WARP_DOOR && effect != PLREFF_WAITING)
+                s_returnToScreen(A, B);
+        }
+        else if(p.Controls.Jump || p.Controls.Run)
+        {
+            // Preserve manual joining for players who didn't die in this level.
+            p.State = 2;
+            p.Hearts = (p.Character == 5) ? 2 : 0;
+            RespawnPlayerTo(A, B);
+            PlaySoundSpatial(SFX_DropItem, Player[B].Location);
         }
     }
 }
@@ -6381,6 +6494,12 @@ void PlayerEffects(const int A)
             p.Effect = PLREFF_NORMAL;
             p.Effect2 = 0;
         }
+    }
+    else if(p.Effect == PLREFF_RESPAWN && p.respawnHold > 0)
+    {
+        p.Frame = 1;
+        p.Location.SpeedX = p.Location.SpeedY = 0;
+        p.Location.Y = p.Effect2;
     }
     else if(p.Effect == PLREFF_RESPAWN) // player stole a heldbonus
     {

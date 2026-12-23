@@ -731,6 +731,9 @@ struct Player_t
     bool Dead = false;
 //    TimeToLive As Integer 'for returning to the other play after dying
     int TimeToLive = 0;
+    // Co-op death and airborne recovery timers, in simulation ticks.
+    int respawnDelay = 0;
+    int respawnHold = 0;
 //    Immune As Integer 'greater then 0 if immune, this is a counter
     int Immune = 0;
 //    Immune2 As Boolean 'makes the player blink

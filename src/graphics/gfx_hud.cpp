@@ -109,7 +109,10 @@ void DrawInterface(int Z, int numScreens)
 
             XRender::renderTextureBasic(plr_center - GFX.Container[1].w / 2, ScreenTop + 16, GFX.Container[use_container]);
 
-            if(plr.HeldBonus > 0)
+            if(plr.respawnDelay > 0)
+                SuperPrint(std::to_string((plr.respawnDelay + 64) / 65), 1,
+                           plr_center - 8, ScreenTop + 36);
+            else if(plr.HeldBonus > 0)
             {
                 XRender::renderTextureBasic(plr_center - GFX.Container[1].w / 2 + 12,
                                         ScreenTop + 16 + 12,

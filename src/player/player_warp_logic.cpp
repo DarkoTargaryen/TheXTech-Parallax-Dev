@@ -239,48 +239,9 @@ static void s_WarpFaderLogic(bool is_reverse, int A, int transitEffect, const Lo
     }
 }
 
-void s_delay_pipe_exit(int A)
-{
-    Player_t& p = Player[A];
-
-    const auto& warp = Warp[p.Warp];
-    const auto warp_dir_exit = (p.WarpBackward) ? warp.Direction : warp.Direction2;
-    bool warp_vertical = (warp_dir_exit == LevelDoor::EXIT_UP) || (warp_dir_exit == LevelDoor::EXIT_DOWN);
-
-    // number of players ahead of this one
-    int frames_before = 0;
-
-    for(int o_A = 1; o_A <= numPlayers; o_A++)
-    {
-        if(o_A == A)
-            continue;
-
-        Player_t& o_p = Player[o_A];
-        if(!o_p.Dead && o_p.TimeToLive == 0 && o_p.Effect == PLREFF_WARP_PIPE && o_p.Warp == p.Warp && o_p.WarpBackward == p.WarpBackward && o_p.Effect2 > 1 && (o_p.Effect2 < 128 || o_p.Effect2 >= 2000))
-        {
-            // wait for player to warp
-            if(warp_vertical)
-                frames_before += o_p.Location.Height;
-            else
-                frames_before += o_p.Location.Width;
-
-            // pause between players
-            frames_before += 70;
-        }
-    }
-
-    // put in new pipe holding state
-    if(frames_before)
-    {
-        p.Effect = PLREFF_WARP_PIPE;
-        p.Effect2 = 2010 + frames_before;
-    }
-}
-
 bool PlayerWaitingInWarp(const Player_t& p)
 {
-    return (p.Effect == PLREFF_WARP_PIPE && p.Effect2 >= 2000)
-        || (p.Effect == PLREFF_WAITING && p.Effect2 > 30 && p.Effect2 <= 2000);
+    return p.Effect == PLREFF_WAITING && p.Effect2 > 30 && p.Effect2 <= 2000;
 }
 
 bool PlayerScrollingInWarp(const Player_t& p)
@@ -478,7 +439,7 @@ void PlayerEffectWarpPipe(int A)
                         o_p.Warp = p.Warp;
                         o_p.WarpBackward = p.WarpBackward;
                         o_p.Effect = p.Effect;
-                        // make other player behind so that this player will exit first
+                        // Start at the entrance and join the shared exit below.
                         o_p.Effect2 = 0;
                         o_p.Location.X = warp_enter.X + warp_enter.Width / 2.0 - o_p.Location.Width / 2.0;
                         o_p.Location.Y = warp_enter.Y + warp_enter.Height / 2.0 - o_p.Location.Height / 2.0;
@@ -610,7 +571,7 @@ void PlayerEffectWarpPipe(int A)
             CheckSectionNPC(p.HoldingNPC);
 
         // set any other players warping to the same pipe to this state (needed to avoid splitting a shared screen)
-        if(is_shared_screen && !do_scroll)
+        if(is_shared_screen)
         {
             for(int plr_i = 0; plr_i < screen.player_count; plr_i++)
             {
@@ -619,8 +580,19 @@ void PlayerEffectWarpPipe(int A)
                     continue;
 
                 Player_t& o_p = Player[o_A];
-                if(!o_p.Dead && o_p.TimeToLive == 0 && o_p.Effect == PLREFF_WARP_PIPE && o_p.Effect2 == 0 && o_p.Warp == Player[A].Warp && o_p.WarpBackward == Player[A].WarpBackward)
+                if(!o_p.Dead && o_p.TimeToLive == 0 && o_p.Effect == PLREFF_WARP_PIPE &&
+                   o_p.Warp == p.Warp && o_p.WarpBackward == p.WarpBackward)
                 {
+                    // Earlier slots already ticked. Later slots will advance once
+                    // before this frame is drawn. Match the same exit tick.
+                    if(o_p.Effect2 >= 100 && o_p.Effect2 < 109)
+                    {
+                        p.Effect2 = o_p.Effect2 + (o_A > A ? 1 : 0);
+                        continue;
+                    }
+                    if(o_p.Effect2 != 0 && !PlayerScrollingInWarp(o_p))
+                        continue;
+
                     o_p.Location.X = p.Location.X + p.Location.Width / 2.0 - o_p.Location.Width / 2.0;
                     o_p.Location.Y = p.Location.Y + p.Location.Height - o_p.Location.Height;
 
@@ -637,10 +609,6 @@ void PlayerEffectWarpPipe(int A)
             // disable any tempX/TempY (no longer needed)
             SharedScreenResetTemp(screen);
         }
-
-        // delay based on number of players ahead of this one
-        if(is_shared_screen)
-            s_delay_pipe_exit(A);
 
         // many-player code
         if(g_ClonedPlayerMode)
@@ -671,21 +639,6 @@ void PlayerEffectWarpPipe(int A)
             s_WarpFaderLogic(true, A, warp.transitEffect, warp_exit, true, true);
 
         s_CheckWarpLevelExit(p, warp, 2970, 2970);
-    }
-    else if(p.Effect2 >= 2000) // NEW >2P holding state for pipe exit
-    {
-        p.Effect2 -= 1;
-
-        if(p.Effect2 <= 2000)
-        {
-            SharedScreenAvoidJump_Pre(screen);
-
-            p.Effect2 = 2;
-            if(backward || !warp.cannonExit)
-                PlaySoundSpatial(SFX_Warp, p.Location);
-
-            SharedScreenAvoidJump_Post(screen, 0);
-        }
     }
     else if(p.Effect2 > 128) // Scrolling between pipes
     {
@@ -1121,7 +1074,7 @@ void PlayerEffectWarpDoor(int A)
         p.Location.X = warp_exit.X + warp_exit.Width / 2.0 - p.Location.Width / 2.0;
         p.Location.Y = warp_exit.Y + warp_exit.Height - p.Location.Height;
 
-        // set any other players warping to the same door into the door holding pattern (needed to avoid splitting a shared screen)
+        // Release the group together. Only the initiating player fires the exit event.
         if(is_shared_screen)
         {
             for(int plr_i = 0; plr_i < screen.player_count; plr_i++)
@@ -1138,14 +1091,19 @@ void PlayerEffectWarpDoor(int A)
 
                     CheckSection(o_A);
 
-                    o_p.Effect = PLREFF_WAITING;
-                    o_p.Effect2 = 131;
+                    o_p.Effect = PLREFF_NORMAL;
+                    o_p.Effect2 = 0;
                     o_p.WarpCD = 40;
 
                     if(warp.NoYoshi)
                     {
-                        s_WarpStealMount(A);
-                        p.Frame = 1;
+                        s_WarpStealMount(o_A);
+                        o_p.Frame = 1;
+                    }
+                    if(o_p.HoldingNPC > 0)
+                    {
+                        o_p.Controls.Run = true;
+                        PlayerGrabCode(o_A);
                     }
                 }
             }
@@ -1220,31 +1178,12 @@ void PlayerEffectWarpWait(int A)
 {
     Player_t& p = Player[A];
 
-    // door exit holding pattern (exit blocked)
-    if(fiEqual(p.Effect2, 131))
+    if(p.Effect2 == 131 || p.Effect2 == 300)
     {
-        bool tempBool = false;
-        for(int B = 1; B <= numPlayers; B++)
-        {
-            // Was previously only B != A. New conditions only apply in >2P
-            bool check_coll = B != A && !Player[B].Dead && (Player[B].Effect != PLREFF_WAITING || B < A) && (Player[B].Effect != PLREFF_PET_INSIDE);
-            if(check_coll && CheckCollision(p.Location, Player[B].Location))
-                tempBool = true;
-        }
-
-        if(!tempBool)
-        {
-            p.Effect2 = 130;
-
-            const auto& warp_exit = p.WarpBackward ? Warp[p.Warp].Entrance : Warp[p.Warp].Exit;
-
-            s_TriggerDoorEffects(static_cast<Location_t>(warp_exit), false);
-
-            SoundPause[SFX_Door] = 0;
-            PlaySoundSpatial(SFX_Door, p.Location);
-        }
+        // Older saved warp states may still contain a queued exit.
+        p.Effect = (p.Effect2 == 131) ? PLREFF_NORMAL : PLREFF_WARP_PIPE;
+        p.Effect2 = (p.Effect == PLREFF_NORMAL) ? 0 : 100;
     }
-    // door exit wait
     else if(p.Effect2 <= 130)
     {
         p.Effect2 -= 1;
@@ -1260,22 +1199,6 @@ void PlayerEffectWarpWait(int A)
             SharedScreenAvoidJump_Post(screen, 0);
         }
     }
-    // 2P holding condition for start warp (pipe exit)
-    else if(p.Effect2 <= 300)
-    {
-        p.Effect2 -= 1;
-        if(fiEqual(p.Effect2, 200))
-        {
-            Screen_t& screen = ScreenByPlayer(A);
-
-            SharedScreenAvoidJump_Pre(screen);
-
-            p.Effect2 = 100;
-            p.Effect = PLREFF_WARP_PIPE;
-
-            SharedScreenAvoidJump_Post(screen, 0);
-        }
-    }
     else if(p.Effect2 <= 1000) // Start Wait for pipe
     {
         p.Effect2 -= 1;
@@ -1283,50 +1206,21 @@ void PlayerEffectWarpWait(int A)
         {
             p.Effect = PLREFF_WARP_PIPE;
             p.Effect2 = 100;
-
-            const Screen_t& screen = ScreenByPlayer(A);
-
-            bool do_modern = !g_ClonedPlayerMode && (numPlayers > 2 || screen.Type == ScreenTypes::SharedScreen);
-            if(!do_modern)
-            {
-                // 2P holding condition for start warp
-                if(A == screen.players[1])
-                {
-                    p.Effect = PLREFF_WAITING;
-                    p.Effect2 = 300;
-                }
-            }
-            else
-                s_delay_pipe_exit(A);
         }
     }
     else if(p.Effect2 <= 2000) // Start Wait for door
     {
         p.Effect2 -= 1;
 
-        if(fiEqual(p.Effect2, 1900))
+        if(fiEqual(p.Effect2, 1900) && A == 1)
         {
             s_TriggerDoorEffects(static_cast<Location_t>(Warp[p.Warp].Exit), false);
-
             SoundPause[SFX_Door] = 0;
-
-            // SMBX 1.3 logic for P1, see below
-            // p.Effect = PLREFF_WAITING;
-            // p.Effect2 = 30;
-
-            if(A >= 2 && !g_ClonedPlayerMode)
-            {
-                p.Effect = PLREFF_WAITING;
-                p.Effect2 = 131;
-            }
-            else
-                PlaySoundSpatial(SFX_Door, p.Location);
+            PlaySoundSpatial(SFX_Door, p.Location);
         }
-        // new code to replicate SMBX 1.3 logic setting Effect2 to 30
         else if(fiEqual(p.Effect2, 1870))
         {
-            // Trigger an exit event at door warp that was used to enter the level
-            if(Warp[p.Warp].eventExit != EVENT_NONE)
+            if(A == 1 && Warp[p.Warp].eventExit != EVENT_NONE)
                 TriggerEvent(Warp[p.Warp].eventExit, A);
 
             p.Effect = PLREFF_NORMAL;
