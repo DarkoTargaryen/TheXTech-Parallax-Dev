@@ -6,8 +6,8 @@
 #include <vector>
 namespace CoopAwards
 {
-// Render the engine's 2x message glyphs at native pixel size for small text.
-static void small(const std::string &text, int x, int y, XTColor colour)
+// Render the engine's 2x message glyphs at the requested size.
+static void small(const std::string &text, int x, int y, XTColor colour, int advance = 9)
 {
     auto &font = GFX.Font2[3];
     if(!font.d.hasTexture())
@@ -15,9 +15,9 @@ static void small(const std::string &text, int x, int y, XTColor colour)
     for(char ch : text)
     {
         if(ch >= 33 && ch <= 126)
-            XRender::renderTextureScaleEx(x, y, 9, 8, font, 0, (ch - 33) * 16,
+            XRender::renderTextureScaleEx(x, y, advance, (advance * 8 + 4) / 9, font, 0, (ch - 33) * 16,
                                          18, 16, 0.0, nullptr, 0, colour);
-        x += 9;
+        x += advance;
     }
 }
 
@@ -99,16 +99,16 @@ void draw()
         rows = std::max(rows, int(lines[i].size()));
     }
     const int gap = std::max(11, std::min(24, (h - 141) / (rows + 10)));
-    const int top = std::max(2, (h - (140 + (rows + 9) * gap)) / 2);
+    const int top = std::max(2, (h - (140 + (rows + 8) * gap)) / 2);
     const int nameY = top + gap + 20, titleY = nameY + 92;
     const int awardY = titleY + rows * gap + 4;
     const int statsY = awardY + 2 * gap;
-    const int promptY = std::min(h - 22, statsY + 6 * gap + 6);
-    const XTColor gold(255, 215, 91), muted(185, 197, 226);
+    const int promptY = std::min(h - 22, statsY + 5 * gap + 6);
+    const XTColor gold(255, 215, 91), white(255, 255, 255);
     const XTColor colours[] = {{255,255,255}, {255,103,103}, {114,238,137},
                                {255,153,213}, {113,185,255}, {134,241,192}};
     const char *names[] = {"", "Mario", "Luigi", "Peach", "Toad", "Link"};
-    const char *labels[] = {"Score", "Enemies", "Coins", "Deaths", "Hits taken"};
+    const char *labels[] = {"Enemies", "Coins", "Deaths", "Hits taken"};
     auto centred = [](const std::string &text, int cx, int y, XTColor colour, bool compact)
     {
         if(compact)
@@ -150,20 +150,23 @@ void draw()
         const int amount = count(r.value[m]);
         std::string mainStat = stat(m, amount);
         centred(mainStat, x, awardY + dy, gold, tiny || widthOf(mainStat) > usable);
-        for(int k = 0; k < Riding; ++k)
+        const int span = std::min(usable, 204);
+        const int size = std::min(14, std::min(gap - 1, std::max(10, span / 12)));
+        for(int k = Enemies; k < Riding; ++k)
         {
-            const int row = statsY + k * gap + dy;
+            const int row = statsY + (k - Enemies) * gap + dy;
             const std::string number = std::to_string(count(r.value[k]));
-            const int span = std::min(usable, 168);
-            std::string label = labels[k];
-            if((int(label.size() + number.size()) + 1) * 9 > span)
-                label = k == PointsEarned ? "Pts" : k == Hits ? "Hits" : k == Enemies ? "Foes" : label;
+            std::string label = labels[k - Enemies];
+            const int digits = int(std::to_string(r.value[k]).size());
+            if((int(label.size()) + digits + 1) * size > span)
+                label = k == Hits ? "Hits" : k == Enemies ? "Foes" : label;
+            const int step = std::min(size, span / (int(label.size()) + digits + 1));
             bool best = k == Hits ? !r.value[Hits] && !r.value[Deaths] : r.value[k] > 0;
             for(int j = 1; j <= numPlayers && best; ++j)
                 if(k != Hits && result[j].value[k] > r.value[k])
                     best = false;
-            small(label, x - span / 2, row, muted);
-            small(number, x + span / 2 - int(number.size()) * 9, row, best ? gold : XTColor());
+            small(label, x - span / 2, row, white, step);
+            small(number, x + span / 2 - int(number.size()) * step, row, best ? gold : white, step);
         }
     }
     if(waiting && !closing && ticks >= 110 + 10 * (numPlayers - 1))
