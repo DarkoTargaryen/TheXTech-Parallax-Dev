@@ -2349,8 +2349,8 @@ void UpdateGraphicsScreen(Screen_t& screen)
 
         XRender::setDrawPlane(PLANE_LVL_PLR_WARP);
 
-        // Player warp effects 'Players behind blocks
-        for(int A = 1; A <= numPlayers; A++)
+        // Match normal player priority on both sides of the warp transition.
+        for(int A = numPlayers; A >= 1; --A)
         {
             if(!Player[A].Dead && !Player[A].Immune2 && Player[A].TimeToLive == 0 && Player[A].Effect == PLREFF_WARP_PIPE)
                 DrawPlayer(Player[A], Z);
@@ -3038,6 +3038,25 @@ void UpdateGraphicsScreen(Screen_t& screen)
             // if(!GameMenu && !GameOutro)
             For(A, 1, numPlayers)
             {
+                const auto& returning = Player[A];
+                if(returning.respawnHold > 0 && !returning.respawnDescent &&
+                   returning.Effect == PLREFF_RESPAWN && returning.Section == S)
+                {
+                    const auto& loc = returning.Location;
+                    int x = camX + s_round2int_plr(loc.X) + int(loc.Width) + 6;
+                    if(x + 26 > vScreen[Z].Width)
+                        x -= int(loc.Width) + 38;
+
+                    // A small upward pop on each beat, with a draining time bar.
+                    const int ticks = returning.respawnHold;
+                    const int pulse = (ticks - 1) % 65 - 52;
+                    const int lift = pulse > 0 ? (pulse * pulse + 12) / 24 : 0;
+                    const int y = camY + s_round2int_plr(loc.Y) + int(loc.Height) / 2 - 15 - lift;
+                    XRender::renderRect(x, y, 26, 30, {18, 22, 38, 210});
+                    SuperPrint(std::to_string((ticks + 64) / 65), 1, x + 5, y + 3);
+                    XRender::renderRect(x + 2, y + 26, (22 * ticks + 194) / 195, 2,
+                                        ticks <= 65 ? XTColor(255, 120, 80) : XTColor(104, 232, 255));
+                }
                 if(Player[A].Effect == PLREFF_COOP_WINGS)
                     DrawPlayer(Player[A], Z, XTColor(192, 192, 192, 192));
                 else if(Player[A].ShowWarp > 0 && Player[A].Mount != 2)

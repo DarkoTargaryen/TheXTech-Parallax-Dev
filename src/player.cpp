@@ -754,6 +754,7 @@ void SetupPlayers()
         Player[A].TimeToLive = 0;
         Player[A].respawnDelay = 0;
         Player[A].respawnHold = 0;
+        Player[A].respawnDescent = 0;
         Player[A].Warp = 0;
         Player[A].WarpCD = 0;
         Player[A].WarpBackward = false;
@@ -1251,6 +1252,7 @@ void PlayerDead(int A)
     PlayerDeathEffect(A);
 
     p.TimeToLive = 1;
+    p.respawnDescent = 0;
     p.respawnHold = 0;
     if(numPlayers > 1 && !BattleMode && !GameMenu && !GameOutro && !g_ClonedPlayerMode)
     {
@@ -1274,6 +1276,7 @@ void PlayerDead(int A)
                 other.respawnDelay = 0;
                 if(other.respawnHold && other.Effect == PLREFF_RESPAWN)
                 {
+                    other.respawnDescent = 0;
                     other.respawnHold = 0;
                     other.Effect = PLREFF_NORMAL;
                     other.Effect2 = 0;
@@ -4330,6 +4333,8 @@ void RespawnPlayerTo(int A, int TargetPlayer)
     }
 }
 
+static constexpr int s_descentTicks = 46;
+
 // Find room for the returning Super player near the centre of the live view.
 static bool s_returnToScreen(int A, int target)
 {
@@ -4356,7 +4361,23 @@ static bool s_returnToScreen(int A, int target)
                    spot.Y < -view.Y || spot.Y + spot.Height > -view.Y + view.Height)
                     continue;
 
+                // Reserve space for the countdown beside another returning player.
                 bool blocked = false;
+                for(int i = 1; i <= numPlayers; ++i)
+                {
+                    const auto& other = Player[i];
+                    if(i == A || !other.respawnHold || other.Section != leader.Section)
+                        continue;
+                    auto landing = other.Location;
+                    landing.Y = other.Effect2;
+                    landing.X -= 36;
+                    landing.Width += 72;
+                    if(CheckCollision(spot, landing))
+                        blocked = true;
+                }
+                if(blocked)
+                    continue;
+
                 for(BlockRef_t ref : treeBlockQuery(spot, SORTMODE_NONE))
                 {
                     const Block_t& b = ref;
@@ -4378,7 +4399,10 @@ static bool s_returnToScreen(int A, int target)
                 p.Hearts = (p.Character == 5) ? 2 : 0;
                 p.Section = leader.Section;
                 RespawnPlayer(A, leader.Direction, spot.X + spot.Width / 2, spot.Y + spot.Height, view);
-                p.Location.Y = p.Effect2;
+                // RespawnPlayer starts just above the viewport. Keep the
+                // landing point in Effect2 so the camera ignores the descent.
+                p.respawnStartY = p.Location.Y;
+                p.respawnDescent = s_descentTicks;
                 p.respawnDelay = 0;
                 p.respawnHold = 3 * 65;
                 p.Immune2 = false;
@@ -4405,7 +4429,12 @@ void StealBonus()
         if(p.respawnHold > 0)
         {
             if(p.Effect != PLREFF_RESPAWN || p.Dead || p.TimeToLive)
+            {
+                p.respawnDescent = 0;
                 p.respawnHold = 0;
+            }
+            else if(p.respawnDescent > 0)
+                --p.respawnDescent;
             else if(--p.respawnHold == 0 || p.Controls.Jump || p.Controls.AltJump)
             {
                 // Release before movement so the normal jump code sees a foothold.
@@ -6499,7 +6528,9 @@ void PlayerEffects(const int A)
     {
         p.Frame = 1;
         p.Location.SpeedX = p.Location.SpeedY = 0;
-        p.Location.Y = p.Effect2;
+        // Quadratic ease-out ends with zero vertical velocity.
+        const double remaining = double(p.respawnDescent) / s_descentTicks;
+        p.Location.Y = p.Effect2 + (p.respawnStartY - p.Effect2) * remaining * remaining;
     }
     else if(p.Effect == PLREFF_RESPAWN) // player stole a heldbonus
     {

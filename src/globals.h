@@ -734,6 +734,8 @@ struct Player_t
     // Co-op death and airborne recovery timers, in simulation ticks.
     int respawnDelay = 0;
     int respawnHold = 0;
+    int respawnDescent = 0;
+    double respawnStartY = 0;
 //    Immune As Integer 'greater then 0 if immune, this is a counter
     int Immune = 0;
 //    Immune2 As Boolean 'makes the player blink

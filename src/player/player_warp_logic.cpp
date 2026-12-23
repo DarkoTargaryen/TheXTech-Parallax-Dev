@@ -695,6 +695,34 @@ void PlayerEffectWarpPipe(int A)
     }
     else if(fiEqual(p.Effect2, 2)) // Proceeding the pipe exiting
     {
+        // Keep the 8px hidden lead-in identical. Once visible, move each
+        // player through the same fraction of their own width or height.
+        const bool vertical = warp_dir_exit == LevelDoor::EXIT_DOWN || warp_dir_exit == LevelDoor::EXIT_UP;
+        const double extent = vertical ? p.Location.Height : p.Location.Width;
+        double longest = extent;
+        if(is_shared_screen && (backward || !warp.cannonExit))
+        {
+            for(int i = 0; i < screen.player_count; ++i)
+            {
+                const auto& peer = Player[screen.players[i]];
+                if(peer.Dead || peer.TimeToLive || peer.Effect != PLREFF_WARP_PIPE ||
+                   peer.Warp != p.Warp || peer.WarpBackward != p.WarpBackward ||
+                   !(peer.Effect2 == 2 || peer.Effect2 == 3 || peer.Effect2 == 109))
+                    continue;
+
+                const double size = vertical ? peer.Location.Height : peer.Location.Width;
+                if(size > longest)
+                    longest = size;
+            }
+        }
+        const auto advance = [&](double distance)
+        {
+            double step = vertical ? 1.0 : 0.5;
+            if(longest > extent && distance <= extent)
+                step *= extent / longest;
+            return distance <= step + 0.00001 ? distance : step;
+        };
+
         if(!backward && warp.cannonExit)
         {
             switch(warp_dir_exit)
@@ -724,7 +752,7 @@ void PlayerEffectWarpPipe(int A)
         }
         else if(warp_dir_exit == LevelDoor::EXIT_DOWN)
         {
-            p.Location.Y += 1;
+            p.Location.Y += advance(warp_exit.Y - p.Location.Y);
 
             if(p.Location.Y >= warp_exit.Y)
                 p.Effect2 = 3;
@@ -740,7 +768,7 @@ void PlayerEffectWarpPipe(int A)
         }
         else if(warp_dir_exit == LevelDoor::EXIT_UP)
         {
-            p.Location.Y -= 1;
+            p.Location.Y -= advance(p.Location.Y + p.Location.Height - (warp_exit.Y + warp_exit.Height));
 
             if(p.Location.Y + p.Location.Height <= warp_exit.Y + warp_exit.Height)
                 p.Effect2 = 3;
@@ -760,7 +788,7 @@ void PlayerEffectWarpPipe(int A)
         }
         else if(warp_dir_exit == LevelDoor::EXIT_LEFT)
         {
-            p.Location.X -= 0.5;
+            p.Location.X -= advance(p.Location.X + p.Location.Width - (warp_exit.X + warp_exit.Width));
             p.Direction = -1; // makes (p.Direction < 0) always true
 
             if(p.Location.X + p.Location.Width <= warp_exit.X + warp_exit.Width)
@@ -805,7 +833,7 @@ void PlayerEffectWarpPipe(int A)
         }
         else if(warp_dir_exit == LevelDoor::EXIT_RIGHT)
         {
-            p.Location.X += 0.5;
+            p.Location.X += advance(warp_exit.X - p.Location.X);
             p.Direction = 1; // makes (p.Direction < 0) always false
 
             if(p.Location.X >= warp_exit.X)
