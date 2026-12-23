@@ -1934,6 +1934,8 @@ void UpdateMacro()
 
                 speedRun_tick();
                 Controls::Update(false);
+                // The keyhole sequence runs its own loop without UpdatePlayer.
+                UpdateGoalTeam();
                 UpdateGraphics();
                 UpdateSound();
                 BlockFrames();

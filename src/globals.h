@@ -736,6 +736,12 @@ struct Player_t
     int respawnHold = 0;
     int respawnDescent = 0;
     double respawnStartY = 0;
+    int respawnWarpLeader = 0;
+    int goalLeader = 0;
+    int goalTicks = 0;
+    int goalOffset = 0;
+    double goalFromX = 0;
+    double goalFromY = 0;
 //    Immune As Integer 'greater then 0 if immune, this is a counter
     int Immune = 0;
 //    Immune2 As Boolean 'makes the player blink

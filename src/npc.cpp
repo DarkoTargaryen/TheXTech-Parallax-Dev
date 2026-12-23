@@ -3074,8 +3074,9 @@ void NPCSpecial(int A)
 
                             LevelMacro = LEVELMACRO_GOAL_TAPE_EXIT;
 
-                            // Co-op players walk from their own locations.
-                            if(g_ClonedPlayerMode || BattleMode)
+                            if(!g_ClonedPlayerMode && !BattleMode)
+                                GatherGoalTeam(i);
+                            else
                             {
                                 for(int j = 1; j <= numPlayers; j++)
                                 {

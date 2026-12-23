@@ -73,6 +73,10 @@ void UpdatePlayer()
     // A is the current player, numPlayers is the last player. this loop updates all the players
     for(int tmpNumPlayers = numPlayers, A = 1; A <= tmpNumPlayers; A++)
     {
+        // Followers are positioned after the winner has moved, regardless of slot order.
+        if(Player[A].goalLeader && Player[A].goalLeader != A)
+            continue;
+
         // Lightweight, native engine sparkles for each invincible player.
         // No separate per-player timers or music streams.
         if(g_starmanFrames > 0 && !Player[A].Dead &&
@@ -509,6 +513,7 @@ void UpdatePlayer()
         Player[A].AltRunRelease = !Player[A].Controls.AltRun;
     }
 
+    UpdateGoalTeam();
     CleanupVehicleNPCs();
 }
 

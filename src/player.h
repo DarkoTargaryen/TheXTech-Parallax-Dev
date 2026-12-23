@@ -110,6 +110,8 @@ void SizeCheck(struct Player_t &p);
 void YoshiEatCode(const int A);
 // Public Sub StealBonus()
 void StealBonus();
+void GatherGoalTeam(int leader);
+void UpdateGoalTeam();
 // Public Sub ClownCar()
 void ClownCar();
 

@@ -755,6 +755,8 @@ void SetupPlayers()
         Player[A].respawnDelay = 0;
         Player[A].respawnHold = 0;
         Player[A].respawnDescent = 0;
+        Player[A].respawnWarpLeader = 0;
+        Player[A].goalLeader = Player[A].goalTicks = 0;
         Player[A].Warp = 0;
         Player[A].WarpCD = 0;
         Player[A].WarpBackward = false;
@@ -874,7 +876,7 @@ void SetupPlayers()
 
 void PlayerHurt(const int A)
 {
-    if(GodMode || GameOutro || BattleOutro > 0)
+    if(GodMode || GameOutro || BattleOutro > 0 || Player[A].goalLeader)
         return;
 
     auto &p = Player[A];
@@ -1163,6 +1165,17 @@ void PlayerDeathEffect(int A)
 
 void PlayerDead(int A)
 {
+    if(Player[A].goalLeader)
+    {
+        auto& winner = Player[A];
+        const double floor = level[winner.Section].Height - winner.Location.Height;
+        if(winner.Location.Y > floor)
+        {
+            winner.Location.Y = floor;
+            winner.Location.SpeedY = 0;
+        }
+        return;
+    }
     Controls::Rumble(A, 400, 0.8f);
 
     g_curLevelMedals.on_any_death();
@@ -4333,6 +4346,114 @@ void RespawnPlayerTo(int A, int TargetPlayer)
     }
 }
 
+// The finisher keeps the original exit controls. Other players travel in
+// formation without touching enemies, pits, or switches along the way.
+void GatherGoalTeam(int leader)
+{
+    if(numPlayers < 2 || leader < 1 || leader > numPlayers || BattleMode ||
+       g_ClonedPlayerMode || GameMenu || GameOutro || Player[leader].goalLeader)
+        return;
+
+    const auto& winner = Player[leader];
+    if(winner.Dead || winner.TimeToLive)
+        return;
+
+    for(int i = 1; i <= numPlayers; ++i)
+    {
+        auto& p = Player[i];
+        p.goalLeader = leader;
+        p.goalTicks = 0;
+        if(i == leader)
+            continue;
+
+        const bool remote = p.Dead || p.TimeToLive || p.Section != winner.Section;
+        RemoveFromPet(i);
+        p.Dead = false;
+        p.TimeToLive = 0;
+        p.respawnWarpLeader = p.respawnDelay = p.respawnDescent = p.respawnHold = 0;
+        p.Immune2 = false;
+        p.Immune = 0;
+        p.Slide = p.SpinJump = p.ShellSurf = false;
+        p.StandingOnVehiclePlr = 0;
+        p.Vine = p.StandingOnNPC = p.Slope = p.GrabTime = p.Jump = 0;
+        p.Location.SpeedX = p.Location.SpeedY = 0;
+        p.Section = winner.Section;
+        p.Effect = PLREFF_WAITING;
+        p.Effect2 = -leader;
+        if(p.Duck)
+            UnDuck(p);
+        SizeCheck(p);
+        if(remote)
+        {
+            const auto& view = vScreenByPlayer(leader);
+            p.Location.X = winner.Location.X - 32 * (i < leader ? i : i - 1);
+            p.Location.Y = -view.Y - p.Location.Height;
+        }
+        const int slot = i < leader ? i : i - 1;
+        const bool roomBehind = winner.Location.X - level[winner.Section].X >= 44 * (numPlayers - 1);
+        p.goalOffset = (roomBehind ? -44 : 44) * slot;
+        p.goalFromX = p.Location.X;
+        p.goalFromY = p.Location.Y;
+        p.Frame = 1;
+    }
+}
+
+void UpdateGoalTeam()
+{
+    for(int i = 1; i <= numPlayers; ++i)
+    {
+        auto& p = Player[i];
+        const int leader = p.goalLeader;
+        if(!leader)
+            continue;
+        if(LevelMacro == LEVELMACRO_OFF || leader > numPlayers)
+        {
+            if(i != leader && p.Effect == PLREFF_WAITING && p.Effect2 == -leader)
+            {
+                p.Effect = PLREFF_NORMAL;
+                p.Effect2 = 0;
+            }
+            p.goalLeader = 0;
+            continue;
+        }
+        if(i == leader)
+            continue;
+
+        const auto& winner = Player[leader];
+        const int slot = i < leader ? i : i - 1;
+        const int duration = 34 + 4 * slot;
+        const bool walking = LevelMacro == LEVELMACRO_CARD_ROULETTE_EXIT ||
+                             LevelMacro == LEVELMACRO_GOAL_TAPE_EXIT;
+        const double centre = winner.Location.X + winner.Location.Width * 0.5;
+        const double feet = winner.Location.Y + winner.Location.Height;
+        const double endX = centre + p.goalOffset - p.Location.Width * 0.5;
+        const double endY = feet - p.Location.Height;
+        if(p.goalTicks < duration)
+            ++p.goalTicks;
+        const double t = double(p.goalTicks) / duration;
+        const double ease = t * t * (3 - 2 * t);
+        p.Location.X = p.goalFromX + (endX - p.goalFromX) * ease;
+        p.Location.Y = p.goalFromY + (endY - p.goalFromY) * ease -
+                       4 * t * (1 - t) * (40 + 10 * slot);
+        if(p.goalTicks < duration)
+            p.Direction = endX < p.goalFromX ? -1 : 1;
+        else
+            p.Direction = winner.Direction;
+        p.Section = winner.Section;
+        p.Location.SpeedX = (walking && p.goalTicks == duration) ? winner.Location.SpeedX : 0;
+        p.Location.SpeedY = p.goalTicks < duration ? -1 : 0;
+        if(p.goalTicks < duration && p.goalTicks % 4 == 0 && LevelMacro != LEVELMACRO_KEYHOLE_EXIT)
+            NewEffect(EFFID_SPARKLE, newLoc(p.Location.X + p.Location.Width * 0.5,
+                      p.Location.Y + p.Location.Height * 0.75), 1, 0, ShadowMode);
+        if(p.HoldingNPC > 0)
+        {
+            p.Controls.Run = true;
+            PlayerGrabCode(i);
+        }
+        PlayerFrame(p);
+    }
+}
+
 static constexpr int s_descentTicks = 46;
 
 // Find room for the returning Super player near the centre of the live view.
@@ -4402,15 +4523,22 @@ static bool s_returnToScreen(int A, int target)
                 // RespawnPlayer starts just above the viewport. Keep the
                 // landing point in Effect2 so the camera ignores the descent.
                 p.respawnStartY = p.Location.Y;
-                p.respawnDescent = s_descentTicks;
+                // A room transfer resumes the same descent or foothold timer.
+                const bool resume = p.respawnWarpLeader && p.respawnHold;
+                if(!resume)
+                {
+                    p.respawnDescent = s_descentTicks;
+                    p.respawnHold = 3 * 65;
+                }
+                p.respawnWarpLeader = 0;
                 p.respawnDelay = 0;
-                p.respawnHold = 3 * 65;
                 p.Immune2 = false;
                 p.Duck = p.Slide = p.SlideKill = p.SpinJump = p.ShellSurf = false;
                 p.Jump = p.GrabTime = p.Vine = p.Slope = p.StandingOnNPC = 0;
                 p.FloatTime = 0;
                 p.coyoteFrames = p.jumpBufferFrames = p.spinBufferFrames = 0;
-                PlaySoundSpatial(SFX_DropItem, p.Location);
+                if(!resume)
+                    PlaySoundSpatial(SFX_DropItem, p.Location);
                 return true;
             }
         }
@@ -4426,6 +4554,30 @@ void StealBonus()
     for(int A = 1; A <= numPlayers; ++A)
     {
         auto& p = Player[A];
+        if(p.respawnWarpLeader)
+        {
+            // The death timer runs during travel. A jump window is usable
+            // only in the destination, so pause it until the exit clears.
+            if(p.respawnDelay > 1)
+                --p.respawnDelay;
+            int B = p.respawnWarpLeader;
+            if(B > numPlayers || B == A || Player[B].Dead || Player[B].TimeToLive)
+                B = CheckNearestLiving(A);
+            if(!B || p.TimeToLive || LevelMacro != LEVELMACRO_OFF)
+                continue;
+
+            const auto& leader = Player[B];
+            if(leader.Effect == PLREFF_WARP_PIPE || leader.Effect == PLREFF_WARP_DOOR ||
+               leader.Effect == PLREFF_WAITING)
+                continue;
+
+            p.Section = leader.Section;
+            if(p.respawnDelay > 1)
+                p.respawnWarpLeader = 0;
+            else
+                s_returnToScreen(A, B);
+            continue;
+        }
         if(p.respawnHold > 0)
         {
             if(p.Effect != PLREFF_RESPAWN || p.Dead || p.TimeToLive)
@@ -6800,6 +6952,7 @@ void KeyholeCheck(const int A, const Location_t& loc)
                 StopMusic();
                 LevelMacro = LEVELMACRO_KEYHOLE_EXIT;
                 LevelMacroWhich = B;
+                GatherGoalTeam(A);
                 break;
             }
         }

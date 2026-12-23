@@ -265,6 +265,19 @@ static void s_joinWarpTransition(int A, Screen_t& screen, const Warp_t& warp,
     {
         const int B = screen.players[i];
         auto& peer = Player[B];
+        // A return in progress travels with the viewport, never as a live
+        // pipe passenger. Exclude it from camera tracking until arrival.
+        if(B != A && (peer.respawnDelay || peer.respawnHold))
+        {
+            peer.respawnWarpLeader = A;
+            if(peer.respawnHold)
+            {
+                peer.Dead = true;
+                peer.Effect = PLREFF_NORMAL;
+                peer.Effect2 = 0;
+            }
+            continue;
+        }
         if(B == A || peer.TimeToLive || (peer.Dead && peer.Effect != PLREFF_COOP_WINGS))
             continue;
         if(!warp.NoYoshi && InOnscreenPet(B, screen))
