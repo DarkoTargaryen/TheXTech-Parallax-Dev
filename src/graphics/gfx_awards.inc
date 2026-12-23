@@ -1,23 +1,41 @@
 // One viewport-wide results layer, even when the players are split.
+#include "fontman/hardcoded_font.h"
 #include <algorithm>
 #include <cmath>
 #include <sstream>
 #include <vector>
 namespace CoopAwards
 {
-static int widthOf(const std::string &text)
+// Render the engine's 2x message glyphs at native pixel size for small text.
+static void small(const std::string &text, int x, int y, XTColor colour)
 {
+    auto &font = GFX.Font2[3];
+    if(!font.d.hasTexture())
+        LoadHardcodedFont(font);
+    for(char ch : text)
+    {
+        if(ch >= 33 && ch <= 126)
+            XRender::renderTextureScaleEx(x, y, 9, 8, font, 0, (ch - 33) * 16,
+                                         18, 16, 0.0, nullptr, 0, colour);
+        x += 9;
+    }
+}
+
+static int widthOf(const std::string &text, bool tiny = false)
+{
+    if(tiny)
+        return int(text.size()) * 9;
     return SuperTextPixLen(int(text.size()), text.c_str(), 4);
 }
 
-static std::vector<std::string> wrap(const std::string &text, int width)
+static std::vector<std::string> wrap(const std::string &text, int width, bool tiny)
 {
     std::istringstream input(text);
     std::vector<std::string> lines;
     std::string word, line;
     while(input >> word)
     {
-        if(!line.empty() && widthOf(line + " " + word) > width)
+        if(!line.empty() && widthOf(line + " " + word, tiny) > width)
         {
             lines.push_back(line);
             line.clear();
@@ -26,7 +44,7 @@ static std::vector<std::string> wrap(const std::string &text, int width)
             line += ' ';
         for(char ch : word)
         {
-            if(!line.empty() && widthOf(line + ch) > width)
+            if(!line.empty() && widthOf(line + ch, tiny) > width)
             {
                 lines.push_back(line);
                 line.clear();
@@ -72,15 +90,16 @@ void draw()
 
     const int col = std::min(276, (w - 2 * XRender::TargetOverscanX - 20) / numPlayers);
     const int usable = std::max(32, col - 14);
+    const bool tiny = usable < 196 || h < 410;
     std::vector<std::string> lines[5];
     int rows = 1;
     for(int i = 1; i <= numPlayers; ++i)
     {
-        lines[i] = wrap(result[i].title, usable);
+        lines[i] = wrap(result[i].title, usable, tiny);
         rows = std::max(rows, int(lines[i].size()));
     }
-    const int gap = std::max(16, std::min(24, (h - 160) / (rows + 10)));
-    const int top = std::max(2, (h - (140 + (rows + 10) * gap)) / 2);
+    const int gap = std::max(11, std::min(24, (h - 141) / (rows + 10)));
+    const int top = std::max(2, (h - (140 + (rows + 9) * gap)) / 2);
     const int nameY = top + gap + 20, titleY = nameY + 92;
     const int awardY = titleY + rows * gap + 4;
     const int statsY = awardY + 2 * gap;
@@ -90,7 +109,13 @@ void draw()
                                {255,153,213}, {113,185,255}, {134,241,192}};
     const char *names[] = {"", "Mario", "Luigi", "Peach", "Toad", "Link"};
     const char *labels[] = {"Score", "Enemies", "Coins", "Deaths", "Hits taken"};
-    const char *compact[] = {"Pts", "Foes", "Coins", "Deaths", "Hits"};
+    auto centred = [](const std::string &text, int cx, int y, XTColor colour, bool compact)
+    {
+        if(compact)
+            small(text, cx - int(text.size()) * 9 / 2, y + 4, colour);
+        else
+            SuperPrintCenter(text, 4, cx, y, colour);
+    };
     SuperPrintScreenCenter("LEVEL COMPLETE!", 3, top - int(14 * (1 - clamp01((t - 44) / 14))),
                            XTAlphaF(float(clamp01((t - 44) / 12))));
     for(int i = 1; i <= numPlayers; ++i)
@@ -105,9 +130,7 @@ void draw()
         if(c < 1 || c > 5)
             continue;
         std::string name = "P" + std::to_string(i) + " " + names[c];
-        if(widthOf(name) > usable)
-            name = "P" + std::to_string(i);
-        SuperPrintCenter(name, 4, x, nameY + dy, colours[c]);
+        centred(name, x, nameY + dy, colours[c], widthOf(name) > usable);
         const int jump = int(12 * std::sin(3.14159265 * clamp01((age - 17) / 22)));
         DrawPlayerRaw(x - 12, nameY + 31 + dy - jump, c, 2, jump > 0 ? 4 : 1, 1);
         if(age < 12)
@@ -115,7 +138,7 @@ void draw()
         int y = titleY + dy + (rows - int(lines[i].size())) * gap / 2;
         for(const auto &line : lines[i])
         {
-            SuperPrintCenter(line, 4, x, y, XTAlphaF(float(clamp01((age - 12) / 8))));
+            centred(line, x, y, XTAlphaF(float(clamp01((age - 12) / 8))), tiny);
             y += gap;
         }
         if(age < 20)
@@ -126,29 +149,27 @@ void draw()
         auto count = [progress](int n){ return int(n * progress * (2 - progress) + 0.5); };
         const int amount = count(r.value[m]);
         std::string mainStat = stat(m, amount);
-        if(widthOf(mainStat) > usable)
-            mainStat = m == Riding ? mainStat.substr(0, mainStat.find(' ')) : std::to_string(amount);
-        SuperPrintCenter(mainStat, 4, x, awardY + dy, gold);
+        centred(mainStat, x, awardY + dy, gold, tiny || widthOf(mainStat) > usable);
         for(int k = 0; k < Riding; ++k)
         {
             const int row = statsY + k * gap + dy;
             const std::string number = std::to_string(count(r.value[k]));
-            const int span = std::min(usable, 190);
+            const int span = std::min(usable, 168);
             std::string label = labels[k];
-            if(widthOf(label) + widthOf(number) + 8 > span)
-                label = compact[k];
-            if(widthOf(label) + widthOf(number) + 4 > span)
-                label.clear();
-            SuperPrint(label, 4, x - span / 2, row, muted);
-            SuperPrintRightAlign(number, 4, x + span / 2, row);
+            if((int(label.size() + number.size()) + 1) * 9 > span)
+                label = k == PointsEarned ? "Pts" : k == Hits ? "Hits" : k == Enemies ? "Foes" : label;
+            bool best = k == Hits ? !r.value[Hits] && !r.value[Deaths] : r.value[k] > 0;
+            for(int j = 1; j <= numPlayers && best; ++j)
+                if(k != Hits && result[j].value[k] > r.value[k])
+                    best = false;
+            small(label, x - span / 2, row, muted);
+            small(number, x + span / 2 - int(number.size()) * 9, row, best ? gold : XTColor());
         }
     }
     if(waiting && !closing && ticks >= 110 + 10 * (numPlayers - 1))
     {
         const char *prompt = "Press Jump or Start to continue";
-        if(widthOf(prompt) > w - 24)
-            prompt = "Jump / Start";
-        SuperPrintScreenCenter(prompt, 4, promptY, XTAlphaF(float(0.8 + 0.2 * std::cos(t / 13))));
+        centred(prompt, w / 2, promptY, XTAlphaF(float(0.8 + 0.2 * std::cos(t / 13))), widthOf(prompt) > w - 24 || h < 410);
     }
     if(closing)
         XRender::renderRect(0, 0, w, h, XTColor(0, 0, 0, closing * 255 / 20));
