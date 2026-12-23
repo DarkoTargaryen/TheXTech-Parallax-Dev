@@ -51,6 +51,7 @@
 #include "sdl_proxy/sdl_timer.h"
 
 #include "globals.h"
+#include "coop_awards.h"
 #include "game_main.h"
 #include "gfx.h"
 
@@ -1804,11 +1805,14 @@ void NextLevel()
     }
 }
 
+#include "coop_awards.inc"
+
 // macros mainly used for end of level stuffs. takes over the players controls
 void UpdateMacro()
 {
     int A = 0;
     bool OnScreen = false;
+    CoopAwards::tick();
 
 #ifdef THEXTECH_INTERPROC_SUPPORTED
     if(LevelMacro != LEVELMACRO_OFF && LevelMacroCounter == 0 && IntProc::isEnabled())
@@ -1881,6 +1885,8 @@ void UpdateMacro()
 
             if((!is_cheat && LevelMacroCounter >= 100) || (is_cheat && LevelMacroCounter >= 316))
             {
+                if(CoopAwards::hold())
+                    return;
                 LevelBeatCode = BEATCODE_CARD_ROULETTE;
                 LevelMacroWhich = 0;
                 LevelMacro = LEVELMACRO_OFF;
@@ -1913,6 +1919,8 @@ void UpdateMacro()
 
         if(LevelMacroCounter >= 460)
         {
+            if(CoopAwards::hold())
+                return;
             LevelBeatCode = BEATCODE_QUESTION_SPHERE;
             EndLevel = true;
             LevelMacro = LEVELMACRO_OFF;
@@ -1924,7 +1932,7 @@ void UpdateMacro()
     {
         const int keyholeMax = 192; // Was 300
 
-        do
+        while(!CoopAwards::dismissed)
         {
             XEvents::doEvents();
 
@@ -1935,6 +1943,7 @@ void UpdateMacro()
                 speedRun_tick();
                 Controls::Update(false);
                 // The keyhole sequence runs its own loop without UpdatePlayer.
+                CoopAwards::tick();
                 UpdateGoalTeam();
                 UpdateGraphics();
                 UpdateSound();
@@ -1962,8 +1971,10 @@ void UpdateMacro()
 
             if(!g_config.unlimited_framerate)
                 PGE_Delay(1);
-        } while(true);
+        }
 
+        if(CoopAwards::hold())
+            return;
         LevelBeatCode = BEATCODE_KEYHOLE;
         EndLevel = true;
         LevelMacro = LEVELMACRO_OFF;
@@ -1995,6 +2006,8 @@ void UpdateMacro()
 
         if(LevelMacroCounter >= 300)
         {
+            if(CoopAwards::hold())
+                return;
             LevelBeatCode = BEATCODE_CRYSTAL_BALL;
             EndLevel = true;
             LevelMacro = LEVELMACRO_OFF;
@@ -2030,6 +2043,8 @@ void UpdateMacro()
 
         if(LevelMacroCounter >= 800)
         {
+            if(CoopAwards::hold())
+                return;
             EndLevel = true;
             LevelMacro = LEVELMACRO_OFF;
             LevelMacroCounter = 0;
@@ -2071,6 +2086,8 @@ void UpdateMacro()
 
         if(LevelMacroCounter >= 300)
         {
+            if(CoopAwards::hold())
+                return;
             LevelBeatCode = BEATCODE_STAR;
             LevelMacro = LEVELMACRO_OFF;
             LevelMacroCounter = 0;
@@ -2134,6 +2151,8 @@ void UpdateMacro()
 
         if(LevelMacroCounter >= 630)
         {
+            if(CoopAwards::hold())
+                return;
             LevelBeatCode = BEATCODE_GOAL_TAPE;
             LevelMacro = LEVELMACRO_OFF;
             LevelMacroCounter = 0;
@@ -2317,7 +2336,10 @@ void MoreScore(int addScore, const Location_t &Loc, vbint_t &Multiplier)
         PlaySound(SFX_1up, Points[A] - 1);
     }
     else
+    {
         Score += Points[A];
+        CoopAwards::add(CoopAwards::owner, CoopAwards::PointsEarned, Points[A]);
+    }
 
     NewEffect(EFFID_SCORE, Loc);
     Effect[numEffects].Frame = A - 1;

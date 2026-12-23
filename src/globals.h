@@ -907,6 +907,7 @@ struct Block_t
 //    ShakeY3 As Integer
     uint8_t ShakeCounter = 0;
     int8_t ShakeOffset = 0;
+    int awardHitter = 0;
 //    Kill As Boolean 'if true the game will destroy the block
     bool Kill = false;
 //    Invis As Boolean 'for invisible blocks

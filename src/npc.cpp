@@ -22,6 +22,7 @@
 
 #include "sdl_proxy/sdl_stdinc.h"
 #include "globals.h"
+#include "coop_awards.h"
 #include "npc.h"
 #include "sound.h"
 #include "graphics.h"
@@ -3060,6 +3061,7 @@ void NPCSpecial(int A)
                         {
                             if(CheckCollision(p.Location, npc.Location))
                             {
+                                CoopAwards::Credit credit(i);
                                 MoreScore(vb6Round((1 - (npc.Location.Y - npc.DefaultLocationY) / (npc.SpecialY - npc.DefaultLocationY)) * 10) + 1, npc.Location);
                                 npc.Killed = 9;
                                 NPCQueues::Killed.push_back(A);

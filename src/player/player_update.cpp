@@ -24,6 +24,7 @@
 #include <Utils/maths.h>
 
 #include "../globals.h"
+#include "coop_awards.h"
 #include "../config.h"
 #include "../player.h"
 #include "player/player_effect.h"
@@ -73,6 +74,8 @@ void UpdatePlayer()
     // A is the current player, numPlayers is the last player. this loop updates all the players
     for(int tmpNumPlayers = numPlayers, A = 1; A <= tmpNumPlayers; A++)
     {
+        if(Player[A].Mount == 3 && !Player[A].Dead && !Player[A].TimeToLive && LevelMacro == LEVELMACRO_OFF)
+            CoopAwards::add(A, CoopAwards::Riding);
         // Followers are positioned after the winner has moved, regardless of slot order.
         if(Player[A].goalLeader && Player[A].goalLeader != A)
             continue;

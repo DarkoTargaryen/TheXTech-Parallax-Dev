@@ -19,6 +19,7 @@
  */
 
 #include "globals.h"
+#include "coop_awards.h"
 
 #include "player.h"
 #include "npc.h"
@@ -38,6 +39,7 @@
 
 void PlayerNPCLogic(int A, bool& tempSpring, bool& tempShell, int& MessageNPC, const bool movingBlock, const int floorBlock, const float oldSpeedY)
 {
+    CoopAwards::Credit credit(A);
     int floorNpc1 = 0;
     int floorNpc2 = 0;
     float tempHitSpeed = 0;

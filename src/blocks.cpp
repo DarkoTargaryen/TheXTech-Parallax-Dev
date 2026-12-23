@@ -24,6 +24,7 @@
 #include "sdl_proxy/sdl_stdinc.h"
 
 #include "globals.h"
+#include "coop_awards.h"
 #include "frame_timer.h"
 #include "blocks.h"
 #include "sound.h"
@@ -95,6 +96,7 @@ void BlockHit(int A, bool HitDown, int whatPlayer)
     // Location_t tempLocation;
 
     auto &b = Block[A];
+    b.awardHitter = whatPlayer;
 
     if(BattleMode && b.RespawnDelay == 0)
         b.RespawnDelay = 1;
@@ -397,6 +399,7 @@ void BlockHit(int A, bool HitDown, int whatPlayer)
             }
             else
             {
+                CoopAwards::add(whatPlayer, CoopAwards::CoinsTaken);
                 Coins += 1;
                 if(Coins >= 100)
                     Got100Coins();
@@ -464,6 +467,7 @@ void BlockHit(int A, bool HitDown, int whatPlayer)
             }
             else
             {
+                CoopAwards::add(whatPlayer, CoopAwards::CoinsTaken);
                 Coins += 1;
                 if(Coins >= 100)
                     Got100Coins();
@@ -475,6 +479,7 @@ void BlockHit(int A, bool HitDown, int whatPlayer)
         }
         else
         {
+            CoopAwards::add(whatPlayer, CoopAwards::CoinsTaken);
             Coins += 1;
             if(Coins >= 100)
                 Got100Coins();
@@ -1018,6 +1023,7 @@ void KillBlock(int A, bool Splode)
     }
     else
     {
+        CoopAwards::add(Block[A].awardHitter, CoopAwards::PointsEarned, 50);
         Score += 50;
 
         if(Block[A].TriggerDeath != EVENT_NONE)

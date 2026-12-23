@@ -25,6 +25,7 @@
 #include <bitset>
 
 #include "../globals.h"
+#include "coop_awards.h"
 #include "../frame_timer.h"
 #include "../graphics.h"
 #include "../collision.h"
@@ -3143,7 +3144,7 @@ void UpdateGraphicsScreen(Screen_t& screen)
             XRender::setDrawPlane(PLANE_LVL_HUD);
 
             // draw HUD only if player has not disabled it
-            if(ShowOnScreenHUD)
+            if(ShowOnScreenHUD && !(CoopAwards::ticks >= 28 && LevelMacro != LEVELMACRO_OFF))
             {
 #ifdef THEXTECH_ENABLE_LUNA_AUTOCODE
                 lunaRenderHud(Z);
@@ -3263,6 +3264,8 @@ void UpdateGraphicsScreen(Screen_t& screen)
     }
 }
 
+#include "gfx_awards.inc"
+
 void UpdateGraphicsMeta()
 {
     XRender::resetViewport();
@@ -3353,6 +3356,11 @@ void UpdateGraphicsMeta()
     else
         XRender::setDrawPlane(PLANE_GAME_FADER);
 
+    if(CoopAwards::ticks && LevelMacro != LEVELMACRO_OFF && !GameMenu && !GameOutro && !LevelSelect)
+    {
+        CoopAwards::draw();
+        return;
+    }
     if(LevelSelect && !GameMenu && !GameOutro)
         g_worldScreenFader.draw();
     else

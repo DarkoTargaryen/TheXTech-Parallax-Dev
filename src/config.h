@@ -184,6 +184,9 @@ public:
     /* ---- Main - Multiplayer ----*/
     subsection main_multiplayer{this, "multiplayer", "Multiplayer"};
 
+    opt<bool> multiplayer_awards{this, defaults(false), {}, Scope::Config,
+        "multiplayer-awards", "Multiplayer Awards", "Show team awards and statistics after co-op levels"};
+
     opt_enum<int> two_screen_mode{this,
         {
             {MultiplayerPrefs::Dynamic, "smbx", "SMBX"},

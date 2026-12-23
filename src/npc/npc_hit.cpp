@@ -21,6 +21,7 @@
 #include "config.h"
 
 #include "../globals.h"
+#include "coop_awards.h"
 #include "../npc.h"
 #include "../sound.h"
 #include "../collision.h"
@@ -47,6 +48,21 @@ void NPCHit(int A, int B, int C)
 
     // NEWLY used to check when NPC's tree location needs to be updated
     NPC_t oldNPC = NPC[A];
+    int attacker = 0;
+    if(B == 1 || B == 7 || B == 8 || B == 10)
+        attacker = C;
+    else if(B == 2 && C > 0 && C <= numBlock)
+        attacker = Block[C].awardHitter;
+    else if(B == 3 || B == 4 || B == 5)
+    {
+        int source = (B == 3 && C > 0 && C <= numNPCs) ? C : A;
+        const auto &shot = NPC[source];
+        attacker = shot.HoldingPlayer ? shot.HoldingPlayer :
+                   (shot.BattleOwner ? shot.BattleOwner : shot.CantHurtPlayer);
+        if(source == A && CoopAwards::owner)
+            attacker = CoopAwards::owner;
+    }
+    CoopAwards::Credit credit(attacker);
 
     // if(B == 1 && C != 0)
     //     Controls::Rumble(C, 50, .25);
@@ -2141,6 +2157,7 @@ void NPCHit(int A, int B, int C)
 
             NPC[A].Killed = 9;
 
+            const int beforeCoins = Coins;
             if(NPC[A].Type == NPCID_GEM_5 || NPC[A].Type == NPCID_COIN_5)
                 Coins += 5;
             else if(NPC[A].Type == NPCID_GEM_20)
@@ -2148,6 +2165,7 @@ void NPCHit(int A, int B, int C)
             else
                 Coins += 1;
 
+            CoopAwards::add(attacker, CoopAwards::CoinsTaken, Coins - beforeCoins);
             if(Coins >= 100)
                 Got100Coins();
         }
@@ -2225,6 +2243,11 @@ void NPCHit(int A, int B, int C)
         else
             MoreScore(NPC[A]->Score, NPC[A].Location, Player[C].Multiplier);
     }
+    if(!oldNPC.Killed && NPC[A].Killed && NPC[A].Killed != 9 && !oldNPC.Inert &&
+       !oldNPC->IsABonus && !oldNPC->IsACoin && !oldNPC->WontHurt &&
+       oldNPC.Type != NPCID_PLR_FIREBALL && oldNPC.Type != NPCID_PLR_ICEBALL &&
+       oldNPC.Type != NPCID_PET_FIRE && !oldNPC->IsAShell)
+        CoopAwards::add(attacker, CoopAwards::Enemies);
     // Calculate Score
     Player[0].Multiplier = 0;
     if((B == 1 || B == 8) && C <= numPlayers && !NPC[A]->IsABonus)

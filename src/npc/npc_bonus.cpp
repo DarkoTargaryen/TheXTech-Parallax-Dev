@@ -19,6 +19,7 @@
  */
 
 #include "../globals.h"
+#include "coop_awards.h"
 #include "../npc.h"
 #include "../npc_id.h"
 #include "../eff_id.h"
@@ -233,6 +234,7 @@ void CollectMedal(const NPC_t& medal)
 
 void TouchBonus(int A, int B)
 {
+    CoopAwards::Credit credit(A);
     // INCORRECT NOTE: the only way to reach this code in SMBX 1.3 when Player[A].Effect is not PLREFF_NORMAL is if NPC[B]->IsACoin is true and NPC[B] is on Char4's boomerang
     // NOTE: this is not true. It can also be reached if two bonuses are touched in the same frame.
 
@@ -642,6 +644,7 @@ void TouchBonus(int A, int B)
         else if(NPC[B].Type != NPCID_MEDAL)
             PlaySoundSpatial(SFX_Coin, NPC[B].Location);
 
+        const int beforeCoins = Coins;
         if(NPC[B].Type == NPCID_GEM_5 || NPC[B].Type == NPCID_COIN_5)
             Coins += 5;
         else if(NPC[B].Type == NPCID_GEM_20)
@@ -649,6 +652,7 @@ void TouchBonus(int A, int B)
         else
             Coins += 1;
 
+        CoopAwards::add(A, CoopAwards::CoinsTaken, Coins - beforeCoins);
         if(Coins >= 100)
             Got100Coins();
 

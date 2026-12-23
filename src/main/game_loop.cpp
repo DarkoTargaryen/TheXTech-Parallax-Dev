@@ -35,6 +35,7 @@
 #endif
 
 #include "../globals.h"
+#include "coop_awards.h"
 #include "../config.h"
 #include "../frame_timer.h"
 #include "../game_main.h"
@@ -150,7 +151,8 @@ void CheckActive();//in game_main.cpp
 void GameLoop()
 {
     g_microStats.start_task(MicroStats::Script);
-    lunaLoop();
+    if(!CoopAwards::waiting)
+        lunaLoop();
 
     g_microStats.start_task(MicroStats::Controls);
 
@@ -169,8 +171,17 @@ void GameLoop()
 
     g_microStats.start_task(MicroStats::Layers);
 
+    // Only the final handoff waits. Keep input, rendering and audio alive.
+    if(CoopAwards::waiting && !ErrorQuit && !CoopAwards::advance())
+    {
+        UpdateGraphics();
+        UpdateSound();
+        return;
+    }
     if(LevelMacro > LEVELMACRO_OFF)
         UpdateMacro();
+    if(CoopAwards::waiting && !ErrorQuit)
+        return;
 
     if(BattleMode)
     {

@@ -1,3 +1,4 @@
+#include "coop_awards.h"
 /*
  * TheXTech - A platform game engine ported from old source code for VB6
  *
@@ -978,7 +979,7 @@ bool Update(bool check_lost_devices)
         if(!(p.State == 5 && p.Mount == 0) && c.AltRun)
             c.Run = true;
 
-        if(ForcedControls && GamePaused == PauseCode::None)
+        if(ForcedControls && !CoopAwards::waiting && GamePaused == PauseCode::None)
             c = ForcedControl;
     }
 

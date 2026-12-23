@@ -27,6 +27,7 @@
 #include "sdl_proxy/sdl_stdinc.h"
 
 #include "globals.h"
+#include "coop_awards.h"
 #include "player.h"
 #include "player/player_effect.h"
 #include "player/player_update_priv.h"
@@ -533,6 +534,7 @@ void RegisterStarmanKill(const Location_t& loc)
 
 void SetupPlayers()
 {
+    CoopAwards::reset();
     StopStarmanMusic();
     g_starmanFrames = 0;
     s_starmanKillCount = 0;
@@ -893,6 +895,7 @@ void PlayerHurt(const int A)
 //        if(A == nPlay.MySlot + 1)
 //            Netplay::sendData Netplay::PutPlayerLoc(nPlay.MySlot) + "1a" + std::to_string(A) + "|" + p.State + LB;
 //    }
+    CoopAwards::add(A, CoopAwards::Hits);
     p.DoubleJump = false;
     p.GrabSpeed = 0;
     p.GrabTime = 0;
@@ -1178,6 +1181,8 @@ void PlayerDead(int A)
     }
     Controls::Rumble(A, 400, 0.8f);
 
+    if(!Player[A].Dead && !Player[A].TimeToLive)
+        CoopAwards::add(A, CoopAwards::Deaths);
     g_curLevelMedals.on_any_death();
 
     bool tempBool = false;
@@ -4243,6 +4248,9 @@ void YoshiEatCode(const int A)
                 }
                 else
                 {
+                    CoopAwards::Credit credit(A);
+                    if(!NPC[p.YoshiNPC]->WontHurt && !NPC[p.YoshiNPC].Inert)
+                        CoopAwards::add(A, CoopAwards::Enemies);
                     MoreScore(NPC[p.YoshiNPC]->Score, NPC[p.YoshiNPC].Location, p.Multiplier);
                     NPC[p.YoshiNPC].Killed = 9;
                     NPCQueues::Killed.push_back(p.YoshiNPC);
